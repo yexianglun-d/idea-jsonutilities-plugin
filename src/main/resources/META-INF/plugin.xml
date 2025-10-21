@@ -8,7 +8,7 @@
     <name>JSON Utilities</name>
 
     <!-- A displayed Vendor name or Organization ID displayed on the Plugins Page. -->
-    <vendor url="https://github.com/thoven">Thoven</vendor>
+    <vendor email="d2782524001@gmail.com" url="https://github.com/yexianglun-d">TieZhu Zhao (赵铁柱)</vendor>
 
     <!-- Description of the plugin displayed on the Plugin Page and IDE Plugin Manager.
          Guidelines: https://plugins.jetbrains.com/docs/marketplace/plugin-overview-page.html#plugin-description -->

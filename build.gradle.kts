@@ -4,7 +4,7 @@ plugins {
     id("org.jetbrains.intellij.platform") version "2.5.0"
 }
 
-group = "thoven.achievement.net"
+group = "com.tiezhuzhao.jsonutil"
 version = "1.0"
 
 repositories {

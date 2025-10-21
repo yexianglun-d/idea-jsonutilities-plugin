@@ -874,7 +874,10 @@ src/main/kotlin/thoven/achievement/net/jsonutil/
 
 ## 👨‍💻 作者
 
-Thoven - [GitHub](https://github.com/thoven)
+**赵铁柱 (TieZhu Zhao)**
+- 📧 Email: d2782524001@gmail.com
+- 🐙 GitHub: [yexianglun-d](https://github.com/yexianglun-d)
+- 📦 Gitee: [BigDeng_Hh](https://gitee.com/BigDeng_Hh)
 
 ## 🙏 致谢
 
