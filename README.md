@@ -870,7 +870,7 @@ src/main/kotlin/thoven/achievement/net/jsonutil/
 
 ## 📄 许可证
 
-[添加你的许可证信息]
+[]
 
 ## 👨‍💻 作者
 
