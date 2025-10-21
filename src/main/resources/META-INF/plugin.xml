@@ -81,7 +81,7 @@
                     class="thoven.achievement.net.jsonutil.action.CompactJsonAction"
                     text="压缩 JSON"
                     description="压缩选中的 JSON 文本"
-                    icon="AllIcons.Actions.Compress">
+                    icon="AllIcons.General.CollapseAll">
             </action>
             
             <separator/>
@@ -163,7 +163,7 @@
                     class="thoven.achievement.net.jsonutil.action.JwtGenerateAction"
                     text="生成 JWT"
                     description="从 JSON 生成 JWT Token"
-                    icon="AllIcons.Actions.Lightning">
+                    icon="AllIcons.Actions.Execute">
             </action>
             
             <separator/>
@@ -179,7 +179,7 @@
                     class="thoven.achievement.net.jsonutil.action.JsonToSqlCreateTableAction"
                     text="JSON 转 CREATE TABLE"
                     description="将 JSON 转换为 CREATE TABLE 语句"
-                    icon="AllIcons.Actions.AddList">
+                    icon="AllIcons.ToolbarDecorator.AddClass">
             </action>
             
             <action id="JsonUtils.SqlToJson" 
