@@ -69,6 +69,7 @@
     <actions>
         <group id="JsonUtilsGroup" text="JSON Utilities" description="JSON 处理工具" popup="true">
             <add-to-group group-id="EditorPopupMenu" anchor="last"/>
+            <add-to-group group-id="ConsoleEditorPopupMenu" anchor="last"/>
             
             <action id="JsonUtils.Format" 
                     class="thoven.achievement.net.jsonutil.action.FormatJsonAction"
