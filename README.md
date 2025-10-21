@@ -42,7 +42,17 @@
    - 支持复杂查询表达式
    - 提供常用示例
 
-8. **树形可视化**
+8. **JWT 支持** ⭐ 新功能
+   - JWT Token 解码和解析
+   - 从 JSON 生成 JWT
+   - 支持验证和过期时间设置
+
+9. **SQL 转换** ⭐ 新功能
+   - JSON 转 SQL INSERT 语句
+   - JSON 转 CREATE TABLE 语句
+   - SQL INSERT 转 JSON
+
+10. **树形可视化**
    - 直观的树形结构展示 JSON
    - 支持展开/折叠
    - 清晰显示数据类型
@@ -63,6 +73,11 @@
   - **JSON 转 Properties** ⭐ - 格式转换
   - **Properties 转 JSON** ⭐ - 格式转换
   - **JSONPath 查询** ⭐ - 数据查询
+  - **JWT 解码** ⭐ - JWT Token 解析
+  - **生成 JWT** ⭐ - 从 JSON 生成 JWT
+  - **JSON 转 SQL INSERT** ⭐ - 生成 SQL 语句
+  - **JSON 转 CREATE TABLE** ⭐ - 生成建表语句
+  - **SQL INSERT 转 JSON** ⭐ - SQL 转 JSON
 
 #### 2. 工具窗口
 - 在右侧工具栏找到"JSON Utilities"
@@ -544,6 +559,128 @@ server.port=8080
 
 ---
 
+### JWT 操作
+
+#### 示例 17: JWT 解码
+
+**输入 (JWT Token):**
+```
+eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIiwibmFtZSI6IkpvaG4gRG9lIiwiaWF0IjoxNTE2MjM5MDIyfQ.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c
+```
+
+**操作:** 选中 Token → 右键 → JSON Utilities → JWT 解码
+
+**输出:**
+```
+=== JWT Header ===
+{
+  "alg": "HS256",
+  "typ": "JWT"
+}
+
+=== JWT Payload ===
+{
+  "sub": "1234567890",
+  "name": "John Doe",
+  "iat": 1516239022
+}
+
+=== Decoded Claims ===
+sub: 1234567890
+name: John Doe
+iat (Issued At): Mon Jan 18 02:30:22 CST 2018
+```
+
+#### 示例 18: 生成 JWT
+
+**输入 (JSON Payload):**
+```json
+{
+  "userId": 12345,
+  "username": "john_doe",
+  "role": "admin"
+}
+```
+
+**操作:** 选中 JSON → 右键 → JSON Utilities → 生成 JWT  
+→ 输入密钥: `your-secret-key`  
+→ 输入过期时间（分钟）: `60`
+
+**输出:** JWT Token 字符串
+
+---
+
+### SQL 转换
+
+#### 示例 19: JSON 转 SQL INSERT
+
+**输入:**
+```json
+{
+  "id": 1,
+  "name": "张三",
+  "age": 28,
+  "email": "zhangsan@example.com"
+}
+```
+
+**操作:** 选中 JSON → 右键 → JSON Utilities → JSON 转 SQL INSERT  
+→ 输入表名: `users`
+
+**输出:**
+```sql
+INSERT INTO users (id, name, age, email) VALUES (1, '张三', 28, 'zhangsan@example.com');
+```
+
+#### 示例 20: JSON 转 CREATE TABLE
+
+**输入:**
+```json
+{
+  "id": 1,
+  "username": "admin",
+  "email": "admin@example.com",
+  "age": 30,
+  "is_active": true,
+  "created_at": "2024-01-01"
+}
+```
+
+**操作:** 选中 JSON → 右键 → JSON Utilities → JSON 转 CREATE TABLE  
+→ 输入表名: `users`
+
+**输出:**
+```sql
+CREATE TABLE users (
+    id INT,
+    username VARCHAR(255),
+    email VARCHAR(255),
+    age INT,
+    is_active BOOLEAN,
+    created_at VARCHAR(255)
+);
+```
+
+#### 示例 21: SQL INSERT 转 JSON
+
+**输入:**
+```sql
+INSERT INTO users (id, name, email) VALUES (1, 'Alice', 'alice@example.com');
+```
+
+**操作:** 选中 SQL → 右键 → JSON Utilities → SQL INSERT 转 JSON
+
+**输出:**
+```json
+{
+  "id": 1,
+  "name": "Alice",
+  "email": "alice@example.com"
+}
+```
+
+---
+
 ## 💡 常见问题解决
 
 ### 问题 1: 日志中的 JSON
@@ -721,7 +858,9 @@ src/main/kotlin/thoven/achievement/net/jsonutil/
 - ✅ JSON ⇌ YAML 格式互转
 - ✅ JSON ⇌ Properties 格式互转
 - ✅ JSONPath 查询功能（支持复杂表达式）
-- ✅ 提供常用 JSONPath 示例
+- ✅ JWT 解码、生成和验证
+- ✅ JSON ⇌ SQL INSERT 互转
+- ✅ JSON 转 CREATE TABLE 语句
 
 ---
 

@@ -25,6 +25,8 @@
       <li><b>格式转换：</b>JSON ⇌ YAML、JSON ⇌ Properties 互转</li>
       <li><b>代码生成：</b>JSON 转 Java 实体类</li>
       <li><b>JSONPath 查询：</b>快速定位和提取 JSON 数据</li>
+      <li><b>JWT 支持：</b>JWT 解码、生成和验证</li>
+      <li><b>SQL 转换：</b>JSON ⇌ SQL INSERT、CREATE TABLE 互转</li>
       <li><b>树形视图：</b>直观的树形结构展示 JSON 内容</li>
       <li><b>多种操作方式：</b>编辑器右键菜单、工具窗口、智能提示</li>
     </ul>
@@ -146,6 +148,45 @@
                     text="JSONPath 查询"
                     description="使用 JSONPath 查询 JSON 数据"
                     icon="AllIcons.Actions.Find">
+            </action>
+            
+            <separator/>
+            
+            <action id="JsonUtils.JwtDecode" 
+                    class="thoven.achievement.net.jsonutil.action.JwtDecodeAction"
+                    text="JWT 解码"
+                    description="解析 JWT Token"
+                    icon="AllIcons.Actions.Preview">
+            </action>
+            
+            <action id="JsonUtils.JwtGenerate" 
+                    class="thoven.achievement.net.jsonutil.action.JwtGenerateAction"
+                    text="生成 JWT"
+                    description="从 JSON 生成 JWT Token"
+                    icon="AllIcons.Actions.Lightning">
+            </action>
+            
+            <separator/>
+            
+            <action id="JsonUtils.ToSqlInsert" 
+                    class="thoven.achievement.net.jsonutil.action.JsonToSqlInsertAction"
+                    text="JSON 转 SQL INSERT"
+                    description="将 JSON 转换为 SQL INSERT 语句"
+                    icon="AllIcons.Actions.Upload">
+            </action>
+            
+            <action id="JsonUtils.ToSqlCreateTable" 
+                    class="thoven.achievement.net.jsonutil.action.JsonToSqlCreateTableAction"
+                    text="JSON 转 CREATE TABLE"
+                    description="将 JSON 转换为 CREATE TABLE 语句"
+                    icon="AllIcons.Actions.AddList">
+            </action>
+            
+            <action id="JsonUtils.SqlToJson" 
+                    class="thoven.achievement.net.jsonutil.action.SqlToJsonAction"
+                    text="SQL INSERT 转 JSON"
+                    description="将 SQL INSERT 语句转换为 JSON"
+                    icon="AllIcons.Actions.Download">
             </action>
         </group>
     </actions>

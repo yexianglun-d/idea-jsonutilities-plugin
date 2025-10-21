@@ -22,6 +22,9 @@ dependencies {
     implementation("org.yaml:snakeyaml:2.2")
     implementation("com.fasterxml.jackson.dataformat:jackson-dataformat-yaml:2.16.1")
     implementation("com.fasterxml.jackson.core:jackson-databind:2.16.1")
+    implementation("io.jsonwebtoken:jjwt-api:0.12.5")
+    implementation("io.jsonwebtoken:jjwt-impl:0.12.5")
+    implementation("io.jsonwebtoken:jjwt-gson:0.12.5")
     
     intellijPlatform {
         create("IC", "2025.1")
