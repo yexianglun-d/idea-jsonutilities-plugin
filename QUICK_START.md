@@ -6,12 +6,13 @@
 
 1. 构建插件：
    ```bash
+   ./gradlew runIde
    ./gradlew buildPlugin
    ```
 
 2. 在 IntelliJ IDEA 中安装：
    - `Settings/Preferences` → `Plugins` → ⚙️ → `Install Plugin from Disk...`
-   - 选择 `build/distributions/json-util-1.0-SNAPSHOT.zip`
+   - 选择 `build/distributions/json-util-1.0.zip`
    - 重启 IDE
 
 ### 第一次使用
@@ -51,9 +52,15 @@
    - **清理修复** - 自动修复错误
    - **解转义** - 解除转义
    - **转义** - 转义 JSON
-   - **验证** - 检查格式
+   - **验证 JSON** - 检查格式
+   - **JSON → YAML / Properties / Java**
+   - **JSONPath 查询**
+   - **JWT 解码 / 生成 / 验证**
+   - **SQL ⇌ JSON / CREATE TABLE**
 
-4. 查看输出结果和树形视图
+4. 直接在顶部填写类名、表名、JSONPath、JWT Secret、过期时间等参数
+
+5. 查看输出结果和树形视图
 
 #### 方式 3：智能提示
 
@@ -127,6 +134,12 @@
 | 格式化 JSON | - | 可在设置中配置 |
 | 智能提示 | `Alt+Enter` / `⌥+⏎` | 系统默认 |
 
+### 格式化设置
+
+1. `Settings/Preferences` → `JSON Utilities`
+2. 调整 `JSON 缩进空格数`
+3. 编辑器右键菜单、智能提示、工具窗口会共用该设置
+
 ### 配置快捷键
 
 1. `Settings/Preferences` → `Keymap`
@@ -179,10 +192,9 @@ Properties → JSON: 选中 Properties → 右键 → Properties 转 JSON
 
 ### 下一步
 
-- 📖 查看 [README.md](README.md) 了解完整功能和更多使用示例（包含16个详细示例）
+- 📖 查看 [README.md](README.md) 了解完整功能和更多使用示例
 - 🐛 遇到问题？提交 Issue
 
 ---
 
 **现在就开始使用吧！** 🎉
-

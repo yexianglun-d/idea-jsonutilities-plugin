@@ -25,6 +25,8 @@ dependencies {
     implementation("io.jsonwebtoken:jjwt-api:0.12.5")
     implementation("io.jsonwebtoken:jjwt-impl:0.12.5")
     implementation("io.jsonwebtoken:jjwt-gson:0.12.5")
+    testImplementation(kotlin("test"))
+    testRuntimeOnly("junit:junit:4.13.2")
     
     intellijPlatform {
         create("IC", "2025.1")
@@ -36,13 +38,19 @@ dependencies {
 }
 
 intellijPlatform {
+    instrumentCode = false
+
     pluginConfiguration {
         ideaVersion {
             sinceBuild = "251"
         }
 
         changeNotes = """
-      Initial version
+      <ul>
+        <li>工具窗口补齐 YAML、Properties、Java、JSONPath、JWT、SQL 全量入口</li>
+        <li>新增 JWT 验证、统一缩进设置、树形展开折叠和更友好的结果反馈</li>
+        <li>增强脏 JSON 清理、Properties / SQL 转换和 Java 实体生成的可靠性</li>
+      </ul>
     """.trimIndent()
     }
 }
@@ -55,5 +63,8 @@ tasks {
     }
     withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile> {
         kotlinOptions.jvmTarget = "21"
+    }
+    test {
+        useJUnitPlatform()
     }
 }

@@ -6,6 +6,7 @@ import com.intellij.openapi.actionSystem.CommonDataKeys
 import com.intellij.openapi.command.WriteCommandAction
 import com.intellij.openapi.ui.Messages
 import thoven.achievement.net.jsonutil.service.FormatConverter
+import thoven.achievement.net.jsonutil.settings.JsonUtilsSettings
 
 /**
  * Properties 转 JSON 的操作
@@ -29,7 +30,7 @@ class PropertiesToJsonAction : AnAction() {
             return
         }
         
-        val convertResult = FormatConverter.propertiesToJson(selectedText)
+        val convertResult = FormatConverter.propertiesToJson(selectedText, JsonUtilsSettings.currentIndentSize())
         
         if (convertResult.isSuccess) {
             val json = convertResult.getOrNull() ?: return
@@ -56,4 +57,3 @@ class PropertiesToJsonAction : AnAction() {
         e.presentation.isEnabledAndVisible = hasSelection
     }
 }
-

@@ -2,14 +2,14 @@
 
 ## ⭐ 新增功能概览
 
-本次更新新增了 **4 大核心功能**，大幅增强了插件的实用性！
+本次更新补齐了高级功能入口，并让工具窗口、JWT 验证、格式化设置、错误提示和转换结果更贴近真实开发场景。
 
 ---
 
 ## 1️⃣ JSON 转 Java 实体类
 
 ### 功能描述
-自动将 JSON 转换为标准的 Java 实体类，包含完整的 Getter/Setter 方法。
+自动将 JSON 转换为标准的 Java 实体类，包含完整的 Getter/Setter 方法，并把嵌套对象生成到同一个可编译的外层类中。
 
 ### 使用方法
 1. 选中 JSON 文本
@@ -32,8 +32,9 @@
 }
 ```
 
-**生成的 Java 代码:**
+**生成的 Java 代码（节选）:**
 ```java
+import java.util.List;
 import java.io.Serializable;
 
 public class User implements Serializable {
@@ -45,12 +46,11 @@ public class User implements Serializable {
     private List<String> hobbies;
 
     // Getter 和 Setter 方法...
-}
-
-public class Address implements Serializable {
-    private String city;
-    private String street;
-    // Getter 和 Setter 方法...
+    public static class Address implements Serializable {
+        private String city;
+        private String street;
+        // Getter 和 Setter 方法...
+    }
 }
 ```
 
@@ -281,7 +281,7 @@ server.timeout=30
 使用 JSONPath 查询功能，快速定位复杂 JSON 中的特定数据。
 
 ### 技巧 4: 批量操作
-在工具窗口中可以连续执行多个操作，提高效率。
+在工具窗口中可以连续执行多个操作，并直接填写类名、表名、JSONPath、JWT Secret、过期时间等参数。
 
 ---
 
@@ -321,7 +321,10 @@ A: 检查原始 YAML 是否符合标准格式，插件会自动优化输出。
     ├── JSON 转 Properties ⭐
     ├── Properties 转 JSON ⭐
     ├── ─────────────
-    └── JSONPath 查询 ⭐
+    ├── JSONPath 查询 ⭐
+    ├── ─────────────
+    ├── JWT 解码 / 生成 / 验证 ⭐
+    └── SQL ⇌ JSON / CREATE TABLE ⭐
 ```
 
 ---
@@ -335,4 +338,3 @@ A: 检查原始 YAML 是否符合标准格式，插件会自动优化输出。
 ---
 
 **享受新功能带来的便利！** 🎉
-

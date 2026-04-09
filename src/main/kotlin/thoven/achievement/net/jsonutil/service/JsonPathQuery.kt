@@ -2,26 +2,18 @@ package thoven.achievement.net.jsonutil.service
 
 import com.jayway.jsonpath.JsonPath
 import com.jayway.jsonpath.PathNotFoundException
-import com.google.gson.GsonBuilder
-
 /**
  * JSONPath 查询服务
  */
 object JsonPathQuery {
-    
-    private val prettyGson = GsonBuilder()
-        .setPrettyPrinting()
-        .serializeNulls()
-        .disableHtmlEscaping()
-        .create()
-    
+
     /**
      * 执行 JSONPath 查询
      * @param json JSON 字符串
      * @param jsonPath JSONPath 表达式，例如: $.store.book[0].title
      * @return 查询结果（格式化的 JSON）
      */
-    fun query(json: String, jsonPath: String): Result<String> {
+    fun query(json: String, jsonPath: String, indent: Int = 2): Result<String> {
         return try {
             val result = JsonPath.read<Any>(json, jsonPath)
             
@@ -30,12 +22,16 @@ object JsonPathQuery {
                 is Number -> result.toString()
                 is Boolean -> result.toString()
                 null -> "null"
-                else -> prettyGson.toJson(result)
+                else -> {
+                    val rawJson = JsonFormatter.compact(com.google.gson.Gson().toJson(result))
+                        .getOrDefault(com.google.gson.Gson().toJson(result))
+                    JsonFormatter.format(rawJson, indent).getOrDefault(rawJson)
+                }
             }
             
             Result.success(formatted)
         } catch (e: PathNotFoundException) {
-            Result.failure(IllegalArgumentException("JSONPath not found: ${e.message}"))
+            Result.failure(IllegalArgumentException("没有找到匹配 `$jsonPath` 的结果"))
         } catch (e: Exception) {
             Result.failure(e)
         }
@@ -49,7 +45,7 @@ object JsonPathQuery {
             JsonPath.compile(jsonPath)
             Result.success(true)
         } catch (e: Exception) {
-            Result.failure(e)
+            Result.failure(IllegalArgumentException("JSONPath 表达式无效: ${e.message}"))
         }
     }
     
@@ -89,4 +85,3 @@ object JsonPathQuery {
         )
     }
 }
-

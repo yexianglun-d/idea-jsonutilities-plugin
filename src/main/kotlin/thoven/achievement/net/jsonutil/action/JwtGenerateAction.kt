@@ -38,7 +38,16 @@ class JwtGenerateAction : AnAction() {
             null,
             "your-256-bit-secret",
             null
-        ) ?: return
+        )?.trim() ?: return
+
+        if (secret.isEmpty()) {
+            Messages.showWarningDialog(
+                project,
+                "JWT 密钥不能为空",
+                "生成 JWT"
+            )
+            return
+        }
         
         // 询问过期时间
         val expirationStr = Messages.showInputDialog(
@@ -50,7 +59,15 @@ class JwtGenerateAction : AnAction() {
             null
         ) ?: return
         
-        val expiration = expirationStr.toIntOrNull() ?: 60
+        val expiration = expirationStr.toIntOrNull()
+        if (expiration == null || expiration <= 0) {
+            Messages.showWarningDialog(
+                project,
+                "过期时间必须是大于 0 的整数分钟",
+                "生成 JWT"
+            )
+            return
+        }
         
         // 清理 JSON
         val cleanResult = JsonCleaner.clean(selectedText)
@@ -97,4 +114,3 @@ class JwtGenerateAction : AnAction() {
         e.presentation.isEnabledAndVisible = hasSelection
     }
 }
-

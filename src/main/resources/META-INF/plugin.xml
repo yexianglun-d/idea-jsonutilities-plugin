@@ -52,6 +52,11 @@
                     icon="AllIcons.FileTypes.Json" 
                     anchor="right"
                     factoryClass="thoven.achievement.net.jsonutil.toolwindow.JsonToolWindowFactory"/>
+
+        <applicationConfigurable
+                id="preferences.jsonutils"
+                displayName="JSON Utilities"
+                instance="thoven.achievement.net.jsonutil.settings.JsonUtilsConfigurable"/>
         
         <!-- Intentions -->
         <intentionAction>
@@ -165,6 +170,13 @@
                     text="生成 JWT"
                     description="从 JSON 生成 JWT Token"
                     icon="AllIcons.Actions.Execute">
+            </action>
+
+            <action id="JsonUtils.JwtVerify"
+                    class="thoven.achievement.net.jsonutil.action.JwtVerifyAction"
+                    text="验证 JWT"
+                    description="验证 JWT Token 的签名和有效期"
+                    icon="AllIcons.General.InspectionsOK">
             </action>
             
             <separator/>

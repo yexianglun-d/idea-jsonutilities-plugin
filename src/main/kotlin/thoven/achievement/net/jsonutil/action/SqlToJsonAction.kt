@@ -6,6 +6,7 @@ import com.intellij.openapi.actionSystem.CommonDataKeys
 import com.intellij.openapi.command.WriteCommandAction
 import com.intellij.openapi.ui.Messages
 import thoven.achievement.net.jsonutil.service.SqlConverter
+import thoven.achievement.net.jsonutil.settings.JsonUtilsSettings
 
 /**
  * SQL INSERT 转 JSON 操作
@@ -29,7 +30,7 @@ class SqlToJsonAction : AnAction() {
             return
         }
         
-        val result = SqlConverter.insertToJson(selectedText)
+        val result = SqlConverter.insertToJson(selectedText, JsonUtilsSettings.currentIndentSize())
         
         if (result.isSuccess) {
             val json = result.getOrNull() ?: return
@@ -56,4 +57,3 @@ class SqlToJsonAction : AnAction() {
         e.presentation.isEnabledAndVisible = hasSelection
     }
 }
-

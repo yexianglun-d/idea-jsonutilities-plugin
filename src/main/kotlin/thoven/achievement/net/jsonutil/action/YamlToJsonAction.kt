@@ -6,6 +6,7 @@ import com.intellij.openapi.actionSystem.CommonDataKeys
 import com.intellij.openapi.command.WriteCommandAction
 import com.intellij.openapi.ui.Messages
 import thoven.achievement.net.jsonutil.service.FormatConverter
+import thoven.achievement.net.jsonutil.settings.JsonUtilsSettings
 
 /**
  * YAML 转 JSON 的操作
@@ -29,7 +30,7 @@ class YamlToJsonAction : AnAction() {
             return
         }
         
-        val convertResult = FormatConverter.yamlToJson(selectedText)
+        val convertResult = FormatConverter.yamlToJson(selectedText, JsonUtilsSettings.currentIndentSize())
         
         if (convertResult.isSuccess) {
             val json = convertResult.getOrNull() ?: return
@@ -56,4 +57,3 @@ class YamlToJsonAction : AnAction() {
         e.presentation.isEnabledAndVisible = hasSelection
     }
 }
-

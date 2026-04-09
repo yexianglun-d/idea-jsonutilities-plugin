@@ -38,7 +38,7 @@ class JsonToJavaAction : AnAction() {
             null,
             "JsonEntity",
             null
-        ) ?: return
+        )?.trim() ?: return
         
         // 清理 JSON
         val cleanResult = JsonCleaner.clean(selectedText)
@@ -52,7 +52,11 @@ class JsonToJavaAction : AnAction() {
         }
         
         val cleanedJson = cleanResult.getOrNull() ?: return
-        val convertResult = JsonToJavaConverter.convert(cleanedJson, className, true)
+        val convertResult = JsonToJavaConverter.convert(
+            cleanedJson,
+            className.ifEmpty { "JsonEntity" },
+            true
+        )
         
         if (convertResult.isSuccess) {
             val javaCode = convertResult.getOrNull() ?: return

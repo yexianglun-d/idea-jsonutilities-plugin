@@ -1,6 +1,5 @@
 package thoven.achievement.net.jsonutil.service
 
-import com.google.gson.JsonArray
 import com.google.gson.JsonElement
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
@@ -9,185 +8,348 @@ import com.google.gson.JsonParser
  * JSON 转 Java 实体类转换器
  */
 object JsonToJavaConverter {
-    
+
+    private const val INDENT = "    "
+
     /**
      * 将 JSON 转换为 Java 实体类
      */
-    fun convert(json: String, className: String = "JsonEntity", useSerializable: Boolean = true): Result<String> {
+    fun convert(
+        json: String,
+        className: String = "JsonEntity",
+        useSerializable: Boolean = true
+    ): Result<String> {
         return try {
             val jsonElement = JsonParser.parseString(json)
-            
+
             if (!jsonElement.isJsonObject) {
-                return Result.failure(IllegalArgumentException("JSON must be an object"))
+                return Result.failure(IllegalArgumentException("JSON 必须是对象结构，才能生成 Java 实体类"))
             }
-            
-            val classes = mutableListOf<String>()
-            val mainClass = generateClass(jsonElement.asJsonObject, className, useSerializable, classes)
-            
-            // 组合所有类
+
+            val rootClass = buildClassSpec(
+                jsonObject = jsonElement.asJsonObject,
+                className = sanitizeClassName(className).ifBlank { "JsonEntity" }
+            )
+
+            val imports = linkedSetOf<String>()
+            if (useSerializable) {
+                imports.add("import java.io.Serializable;")
+            }
+            if (containsList(rootClass)) {
+                imports.add("import java.util.List;")
+            }
+
             val result = buildString {
                 appendLine("// Generated from JSON")
                 appendLine()
-                appendLine(mainClass)
-                
-                if (classes.isNotEmpty()) {
+
+                imports.forEach { appendLine(it) }
+                if (imports.isNotEmpty()) {
                     appendLine()
-                    classes.forEach {
-                        appendLine(it)
-                        appendLine()
-                    }
                 }
+
+                append(renderClass(rootClass, useSerializable, level = 0, root = true))
             }
-            
+
             Result.success(result)
         } catch (e: Exception) {
             Result.failure(e)
         }
     }
-    
+
+    private data class ClassSpec(
+        val name: String,
+        val fields: List<FieldSpec>,
+        val nestedClasses: List<ClassSpec>
+    )
+
+    private data class FieldSpec(
+        val name: String,
+        val type: String
+    )
+
+    private data class TypeResolution(
+        val type: String,
+        val nestedClass: ClassSpec? = null
+    )
+
     /**
-     * 生成 Java 类
+     * 递归构建类定义。
      */
-    private fun generateClass(
+    private fun buildClassSpec(
         jsonObject: JsonObject,
-        className: String,
-        useSerializable: Boolean,
-        innerClasses: MutableList<String>
-    ): String {
-        val fields = mutableListOf<String>()
-        val nestedClassNames = mutableSetOf<String>()
-        
-        jsonObject.entrySet().forEach { (key, value) ->
-            val fieldName = sanitizeFieldName(key)
-            val (fieldType, nestedClass) = getFieldType(value, capitalizeFirst(fieldName), innerClasses)
-            
-            fields.add("    private $fieldType $fieldName;")
-            
-            if (nestedClass != null) {
-                nestedClassNames.add(nestedClass)
-            }
+        className: String
+    ): ClassSpec {
+        val fields = mutableListOf<FieldSpec>()
+        val nestedClasses = mutableListOf<ClassSpec>()
+        val usedNestedNames = mutableSetOf<String>()
+
+        jsonObject.entrySet().forEachIndexed { index, (key, value) ->
+            val fieldName = sanitizeFieldName(key).ifBlank { "field${index + 1}" }
+            val suggestedClassName = nextAvailableClassName(
+                baseName = toClassName(fieldName),
+                usedNames = usedNestedNames
+            )
+            val resolution = resolveType(value, suggestedClassName)
+
+            fields.add(FieldSpec(fieldName, resolution.type))
+            resolution.nestedClass?.let { nestedClasses.add(it) }
         }
-        
-        return buildString {
-            if (useSerializable) {
-                appendLine("import java.io.Serializable;")
-                appendLine()
+
+        return ClassSpec(className, fields, nestedClasses)
+    }
+
+    /**
+     * 获取字段类型。
+     */
+    private fun resolveType(
+        element: JsonElement,
+        suggestedClassName: String
+    ): TypeResolution {
+        return when {
+            element.isJsonPrimitive -> TypeResolution(resolvePrimitiveType(element))
+            element.isJsonObject -> {
+                val nestedClass = buildClassSpec(element.asJsonObject, suggestedClassName)
+                TypeResolution(nestedClass.name, nestedClass)
             }
-            
-            append("public class $className")
+
+            element.isJsonArray -> resolveArrayType(element, suggestedClassName)
+            element.isJsonNull -> TypeResolution("Object")
+            else -> TypeResolution("Object")
+        }
+    }
+
+    private fun resolveArrayType(
+        element: JsonElement,
+        suggestedClassName: String
+    ): TypeResolution {
+        val array = element.asJsonArray
+        if (array.size() == 0) {
+            return TypeResolution("List<Object>")
+        }
+
+        val nonNullItems = array.filterNot { it.isJsonNull }
+        if (nonNullItems.isEmpty()) {
+            return TypeResolution("List<Object>")
+        }
+
+        val firstItem = nonNullItems.first()
+        val firstCategory = typeCategory(firstItem)
+        if (nonNullItems.any { typeCategory(it) != firstCategory }) {
+            return TypeResolution("List<Object>")
+        }
+
+        val itemResolution = resolveType(firstItem, "${suggestedClassName}Item")
+        return TypeResolution("List<${itemResolution.type}>", itemResolution.nestedClass)
+    }
+
+    private fun resolvePrimitiveType(element: JsonElement): String {
+        val primitive = element.asJsonPrimitive
+        return when {
+            primitive.isBoolean -> "Boolean"
+            primitive.isNumber -> {
+                val numericValue = primitive.asString
+                when {
+                    numericValue.contains(".") || numericValue.contains("e", ignoreCase = true) -> "Double"
+                    numericValue.toLongOrNull() == null -> "Double"
+                    numericValue.toLong() > Int.MAX_VALUE || numericValue.toLong() < Int.MIN_VALUE -> "Long"
+                    else -> "Integer"
+                }
+            }
+
+            else -> "String"
+        }
+    }
+
+    private fun typeCategory(element: JsonElement): String {
+        return when {
+            element.isJsonNull -> "null"
+            element.isJsonObject -> "object"
+            element.isJsonArray -> "array"
+            element.isJsonPrimitive -> resolvePrimitiveType(element)
+            else -> "object"
+        }
+    }
+
+    /**
+     * 渲染 Java 类。
+     */
+    private fun renderClass(
+        classSpec: ClassSpec,
+        useSerializable: Boolean,
+        level: Int,
+        root: Boolean
+    ): String {
+        val indent = INDENT.repeat(level)
+        val nestedIndent = INDENT.repeat(level + 1)
+        val classKeyword = if (root) "public class" else "public static class"
+
+        return buildString {
+            append(indent)
+            append(classKeyword)
+            append(' ')
+            append(classSpec.name)
             if (useSerializable) {
                 append(" implements Serializable")
             }
             appendLine(" {")
-            
+
             if (useSerializable) {
-                appendLine("    private static final long serialVersionUID = 1L;")
+                append(nestedIndent)
+                appendLine("private static final long serialVersionUID = 1L;")
                 appendLine()
             }
-            
-            // 字段
-            fields.forEach { appendLine(it) }
-            appendLine()
-            
-            // Getter 和 Setter
-            jsonObject.entrySet().forEach { (key, value) ->
-                val fieldName = sanitizeFieldName(key)
-                val (fieldType, _) = getFieldType(value, capitalizeFirst(fieldName), innerClasses)
-                
-                // Getter
-                appendLine("    public $fieldType get${capitalizeFirst(fieldName)}() {")
-                appendLine("        return $fieldName;")
-                appendLine("    }")
-                appendLine()
-                
-                // Setter
-                appendLine("    public void set${capitalizeFirst(fieldName)}($fieldType $fieldName) {")
-                appendLine("        this.$fieldName = $fieldName;")
-                appendLine("    }")
+
+            classSpec.fields.forEach { field ->
+                append(nestedIndent)
+                append("private ")
+                append(field.type)
+                append(' ')
+                append(field.name)
+                appendLine(";")
+            }
+
+            if (classSpec.fields.isNotEmpty()) {
                 appendLine()
             }
-            
-            append("}")
-        }
-    }
-    
-    /**
-     * 获取字段类型
-     */
-    private fun getFieldType(
-        element: JsonElement,
-        suggestedClassName: String,
-        innerClasses: MutableList<String>
-    ): Pair<String, String?> {
-        return when {
-            element.isJsonPrimitive -> {
-                val primitive = element.asJsonPrimitive
-                val type = when {
-                    primitive.isBoolean -> "Boolean"
-                    primitive.isNumber -> {
-                        val num = primitive.asNumber
-                        when {
-                            num.toString().contains(".") -> "Double"
-                            num.toLong() > Int.MAX_VALUE || num.toLong() < Int.MIN_VALUE -> "Long"
-                            else -> "Integer"
-                        }
-                    }
-                    else -> "String"
+
+            classSpec.fields.forEachIndexed { index, field ->
+                append(nestedIndent)
+                append("public ")
+                append(field.type)
+                append(" get")
+                append(capitalizeFirst(field.name))
+                appendLine("() {")
+                append(nestedIndent)
+                append(INDENT)
+                append("return ")
+                append(field.name)
+                appendLine(";")
+                append(nestedIndent)
+                appendLine("}")
+                appendLine()
+
+                append(nestedIndent)
+                append("public void set")
+                append(capitalizeFirst(field.name))
+                append('(')
+                append(field.type)
+                append(' ')
+                append(field.name)
+                appendLine(") {")
+                append(nestedIndent)
+                append(INDENT)
+                append("this.")
+                append(field.name)
+                append(" = ")
+                append(field.name)
+                appendLine(";")
+                append(nestedIndent)
+                appendLine("}")
+
+                if (index != classSpec.fields.lastIndex || classSpec.nestedClasses.isNotEmpty()) {
+                    appendLine()
                 }
-                Pair(type, null)
             }
-            element.isJsonObject -> {
-                val nestedClass = generateClass(element.asJsonObject, suggestedClassName, true, innerClasses)
-                innerClasses.add(nestedClass)
-                Pair(suggestedClassName, suggestedClassName)
-            }
-            element.isJsonArray -> {
-                val array = element.asJsonArray
-                if (array.size() == 0) {
-                    Pair("List<Object>", null)
+
+            classSpec.nestedClasses.forEachIndexed { index, nestedClass ->
+                append(renderClass(nestedClass, useSerializable, level + 1, root = false))
+                if (index != classSpec.nestedClasses.lastIndex) {
+                    appendLine()
+                    appendLine()
                 } else {
-                    val firstElement = array[0]
-                    val (itemType, nestedClassName) = getFieldType(firstElement, suggestedClassName + "Item", innerClasses)
-                    Pair("List<$itemType>", nestedClassName)
+                    appendLine()
                 }
             }
-            element.isJsonNull -> {
-                Pair("Object", null)
-            }
-            else -> {
-                Pair("Object", null)
-            }
+
+            append(indent)
+            append('}')
         }
     }
-    
+
+    private fun containsList(classSpec: ClassSpec): Boolean {
+        if (classSpec.fields.any { it.type.startsWith("List<") }) {
+            return true
+        }
+
+        return classSpec.nestedClasses.any { containsList(it) }
+    }
+
+    private fun nextAvailableClassName(baseName: String, usedNames: MutableSet<String>): String {
+        val sanitizedBaseName = sanitizeClassName(baseName).ifBlank { "NestedModel" }
+        var candidate = sanitizedBaseName
+        var suffix = 2
+
+        while (!usedNames.add(candidate)) {
+            candidate = "$sanitizedBaseName$suffix"
+            suffix++
+        }
+
+        return candidate
+    }
+
     /**
-     * 清理字段名
+     * 清理字段名。
      */
     private fun sanitizeFieldName(name: String): String {
-        var result = name.replace(Regex("[^a-zA-Z0-9_]"), "_")
-        
-        // 如果以数字开头，添加下划线
+        val pieces = name
+            .trim()
+            .split(Regex("[^a-zA-Z0-9]+"))
+            .filter { it.isNotBlank() }
+
+        var result = when {
+            pieces.isEmpty() -> ""
+            else -> pieces.first().replaceFirstChar { it.lowercaseChar() } +
+                pieces.drop(1).joinToString("") { capitalizeFirst(it) }
+        }
+
         if (result.isNotEmpty() && result[0].isDigit()) {
             result = "_$result"
         }
-        
-        // 如果是 Java 关键字，添加下划线
+
         if (isJavaKeyword(result)) {
             result = "_$result"
         }
-        
+
         return result
     }
-    
+
+    private fun sanitizeClassName(name: String): String {
+        val words = name
+            .trim()
+            .split(Regex("[^a-zA-Z0-9]+"))
+            .filter { it.isNotBlank() }
+
+        var result = if (words.isEmpty()) {
+            ""
+        } else {
+            words.joinToString("") { capitalizeFirst(it) }
+        }
+
+        if (result.isNotEmpty() && result[0].isDigit()) {
+            result = "Json$result"
+        }
+
+        if (isJavaKeyword(result.lowercase())) {
+            result = "${result}Model"
+        }
+
+        return result
+    }
+
+    private fun toClassName(fieldName: String): String {
+        return sanitizeClassName(fieldName).ifBlank { "NestedModel" }
+    }
+
     /**
-     * 首字母大写
+     * 首字母大写。
      */
     private fun capitalizeFirst(str: String): String {
-        return if (str.isEmpty()) str else str[0].uppercase() + str.substring(1)
+        return if (str.isEmpty()) str else str.replaceFirstChar { it.uppercaseChar() }
     }
-    
+
     /**
-     * 检查是否是 Java 关键字
+     * 检查是否是 Java 关键字。
      */
     private fun isJavaKeyword(word: String): Boolean {
         val keywords = setOf(
@@ -202,4 +364,3 @@ object JsonToJavaConverter {
         return keywords.contains(word)
     }
 }
-

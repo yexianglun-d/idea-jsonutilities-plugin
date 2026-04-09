@@ -1,10 +1,14 @@
 package thoven.achievement.net.jsonutil.service
 
 import com.google.gson.GsonBuilder
-import io.jsonwebtoken.*
+import io.jsonwebtoken.ExpiredJwtException
+import io.jsonwebtoken.Jwts
+import io.jsonwebtoken.MalformedJwtException
 import io.jsonwebtoken.security.Keys
+import io.jsonwebtoken.security.SignatureException
+import java.nio.charset.StandardCharsets
+import java.security.MessageDigest
 import java.util.*
-import javax.crypto.SecretKey
 
 /**
  * JWT 加解密和解析服务
@@ -27,7 +31,7 @@ object JwtService {
             // 分割 JWT
             val parts = jwt.split(".")
             if (parts.size != 3) {
-                return Result.failure(IllegalArgumentException("Invalid JWT format. Expected 3 parts, got ${parts.size}"))
+                return Result.failure(IllegalArgumentException("JWT 格式无效，应为 header.payload.signature 三段"))
             }
             
             // 解析 Header
@@ -88,7 +92,7 @@ object JwtService {
      */
     fun verify(token: String, secret: String): Result<String> {
         return try {
-            val key = Keys.hmacShaKeyFor(secret.toByteArray())
+            val key = buildSigningKey(secret)
             
             val jws = Jwts.parser()
                 .verifyWith(key)
@@ -126,7 +130,7 @@ object JwtService {
         expirationMinutes: Int = 60
     ): Result<String> {
         return try {
-            val key = Keys.hmacShaKeyFor(secret.toByteArray())
+            val key = buildSigningKey(secret)
             
             val now = Date()
             val expiration = Date(now.time + expirationMinutes * 60 * 1000)
@@ -160,5 +164,18 @@ object JwtService {
             Result.failure(e)
         }
     }
-}
 
+    private fun buildSigningKey(secret: String) = Keys.hmacShaKeyFor(normalizeSecret(secret))
+
+    private fun normalizeSecret(secret: String): ByteArray {
+        val trimmed = secret.trim()
+        require(trimmed.isNotEmpty()) { "JWT 密钥不能为空" }
+
+        val rawBytes = trimmed.toByteArray(StandardCharsets.UTF_8)
+        return if (rawBytes.size >= 32) {
+            rawBytes
+        } else {
+            MessageDigest.getInstance("SHA-256").digest(rawBytes)
+        }
+    }
+}

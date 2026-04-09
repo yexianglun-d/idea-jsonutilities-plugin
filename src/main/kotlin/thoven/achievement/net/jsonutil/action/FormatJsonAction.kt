@@ -4,10 +4,10 @@ import com.intellij.openapi.actionSystem.AnAction
 import com.intellij.openapi.actionSystem.AnActionEvent
 import com.intellij.openapi.actionSystem.CommonDataKeys
 import com.intellij.openapi.command.WriteCommandAction
-import com.intellij.openapi.editor.Editor
 import com.intellij.openapi.ui.Messages
 import thoven.achievement.net.jsonutil.service.JsonCleaner
 import thoven.achievement.net.jsonutil.service.JsonFormatter
+import thoven.achievement.net.jsonutil.settings.JsonUtilsSettings
 
 /**
  * 格式化 JSON 的编辑器操作
@@ -43,7 +43,7 @@ class FormatJsonAction : AnAction() {
         }
         
         val cleanedJson = cleanResult.getOrNull() ?: return
-        val formatResult = JsonFormatter.format(cleanedJson)
+        val formatResult = JsonFormatter.format(cleanedJson, JsonUtilsSettings.currentIndentSize())
         
         if (formatResult.isSuccess) {
             val formattedJson = formatResult.getOrNull() ?: return
@@ -70,4 +70,3 @@ class FormatJsonAction : AnAction() {
         e.presentation.isEnabledAndVisible = hasSelection
     }
 }
-

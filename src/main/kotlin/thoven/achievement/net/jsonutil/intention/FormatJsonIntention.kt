@@ -8,6 +8,7 @@ import com.intellij.openapi.project.Project
 import com.intellij.psi.PsiElement
 import thoven.achievement.net.jsonutil.service.JsonCleaner
 import thoven.achievement.net.jsonutil.service.JsonFormatter
+import thoven.achievement.net.jsonutil.settings.JsonUtilsSettings
 
 /**
  * 格式化 JSON 的意图操作
@@ -41,7 +42,7 @@ class FormatJsonIntention : PsiElementBaseIntentionAction(), IntentionAction {
         val cleanResult = JsonCleaner.clean(selectedText)
         val cleanedJson = cleanResult.getOrNull() ?: return
         
-        val formatResult = JsonFormatter.format(cleanedJson)
+        val formatResult = JsonFormatter.format(cleanedJson, JsonUtilsSettings.currentIndentSize())
         val formattedJson = formatResult.getOrNull() ?: return
         
         WriteCommandAction.runWriteCommandAction(project) {
@@ -53,4 +54,3 @@ class FormatJsonIntention : PsiElementBaseIntentionAction(), IntentionAction {
         }
     }
 }
-

@@ -75,15 +75,17 @@
   - **JSONPath 查询** ⭐ - 数据查询
   - **JWT 解码** ⭐ - JWT Token 解析
   - **生成 JWT** ⭐ - 从 JSON 生成 JWT
+  - **验证 JWT** ⭐ - 验证签名与有效期
   - **JSON 转 SQL INSERT** ⭐ - 生成 SQL 语句
   - **JSON 转 CREATE TABLE** ⭐ - 生成建表语句
   - **SQL INSERT 转 JSON** ⭐ - SQL 转 JSON
 
 #### 2. 工具窗口
 - 在右侧工具栏找到"JSON Utilities"
-- 在输入框中粘贴 JSON
-- 点击相应按钮进行处理
-- 查看树形视图了解 JSON 结构
+- 在输入框中粘贴 JSON / YAML / Properties / SQL / JWT
+- 直接填写类名、表名、JSONPath、JWT Secret、过期时间等参数
+- 在同一窗口内完成格式化、格式转换、JSONPath、JWT、SQL、Java 代码生成
+- 查看树形视图并支持展开/折叠节点
 
 #### 3. 智能提示（Intention Actions）
 - 选中包含 JSON 的文本
@@ -101,7 +103,10 @@
 git clone <your-repo-url>
 cd json-util
 
-# 构建插件
+# 启动沙箱 IDE 预览插件
+./gradlew runIde
+
+# 构建插件分发包
 ./gradlew buildPlugin
 
 # 插件文件位于 build/distributions/
@@ -362,15 +367,15 @@ eyJuYW1lIjoiRGF2aWQiLCJyb2xlIjoiYWRtaW4ifQ==
 - 输出区域显示格式化的 JSON
 - 树形视图显示结构化的数据
 
-```
-root: { }
-  └─ users: [ ]
-      ├─ [0]: { }
-      │   ├─ id: 1
-      │   └─ name: "Alice"
-      └─ [1]: { }
-          ├─ id: 2
-          └─ name: "Bob"
+```text
+root (object)
+  users (array, size=2)
+    [0] (object)
+      id (number): 1
+      name (string): "Alice"
+    [1] (object)
+      id (number): 2
+      name (string): "Bob"
 ```
 
 ---
@@ -439,28 +444,28 @@ public class User implements Serializable {
     public void setAddress(Address address) {
         this.address = address;
     }
-}
 
-public class Address implements Serializable {
-    private static final long serialVersionUID = 1L;
+    public static class Address implements Serializable {
+        private static final long serialVersionUID = 1L;
 
-    private String city;
-    private String country;
+        private String city;
+        private String country;
 
-    public String getCity() {
-        return city;
-    }
+        public String getCity() {
+            return city;
+        }
 
-    public void setCity(String city) {
-        this.city = city;
-    }
+        public void setCity(String city) {
+            this.city = city;
+        }
 
-    public String getCountry() {
-        return country;
-    }
+        public String getCountry() {
+            return country;
+        }
 
-    public void setCountry(String country) {
-        this.country = country;
+        public void setCountry(String country) {
+            this.country = country;
+        }
     }
 }
 ```
@@ -608,11 +613,18 @@ iat (Issued At): Mon Jan 18 02:30:22 CST 2018
 
 **输出:** JWT Token 字符串
 
+#### 示例 19: 验证 JWT
+
+**操作:** 选中 Token → 右键 → JSON Utilities → 验证 JWT
+→ 输入密钥: `your-secret-key`
+
+**输出:** 验证结果、Header 与 Payload 信息
+
 ---
 
 ### SQL 转换
 
-#### 示例 19: JSON 转 SQL INSERT
+#### 示例 20: JSON 转 SQL INSERT
 
 **输入:**
 ```json
@@ -632,7 +644,7 @@ iat (Issued At): Mon Jan 18 02:30:22 CST 2018
 INSERT INTO users (id, name, age, email) VALUES (1, '张三', 28, 'zhangsan@example.com');
 ```
 
-#### 示例 20: JSON 转 CREATE TABLE
+#### 示例 21: JSON 转 CREATE TABLE
 
 **输入:**
 ```json
@@ -661,7 +673,7 @@ CREATE TABLE users (
 );
 ```
 
-#### 示例 21: SQL INSERT 转 JSON
+#### 示例 22: SQL INSERT 转 JSON
 
 **输入:**
 ```sql
@@ -841,7 +853,7 @@ src/main/kotlin/thoven/achievement/net/jsonutil/
 
 ## 📝 更新日志
 
-### Version 1.0-SNAPSHOT
+### Version 1.0
 
 #### 核心功能
 - ✅ 基础 JSON 格式化和压缩

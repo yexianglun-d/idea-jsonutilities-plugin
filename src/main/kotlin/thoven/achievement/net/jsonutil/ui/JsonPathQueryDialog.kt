@@ -8,6 +8,7 @@ import com.intellij.ui.components.JBTextArea
 import com.intellij.ui.components.JBTextField
 import com.intellij.util.ui.JBUI
 import thoven.achievement.net.jsonutil.service.JsonPathQuery
+import thoven.achievement.net.jsonutil.settings.JsonUtilsSettings
 import java.awt.BorderLayout
 import java.awt.Dimension
 import java.awt.GridBagConstraints
@@ -104,8 +105,14 @@ class JsonPathQueryDialog(
             resultArea.text = "请输入 JSONPath 表达式"
             return
         }
+
+        val validation = JsonPathQuery.validatePath(path)
+        if (validation.isFailure) {
+            resultArea.text = validation.exceptionOrNull()?.message ?: "JSONPath 表达式无效"
+            return
+        }
         
-        val result = JsonPathQuery.query(jsonContent, path)
+        val result = JsonPathQuery.query(jsonContent, path, JsonUtilsSettings.currentIndentSize())
         
         if (result.isSuccess) {
             resultArea.text = result.getOrNull()
@@ -118,4 +125,3 @@ class JsonPathQueryDialog(
         return arrayOf(okAction)
     }
 }
-

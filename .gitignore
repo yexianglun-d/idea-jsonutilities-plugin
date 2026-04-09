@@ -5,6 +5,7 @@ build/
 
 # IntelliJ IDEA
 .idea/
+.intellijPlatform/
 *.iml
 *.ipr
 *.iws
@@ -27,6 +28,7 @@ Thumbs.db
 *.zip
 *.tar.gz
 *.rar
+!gradle/wrapper/gradle-wrapper.jar
 
 # Virtual machine crash logs
 hs_err_pid*
