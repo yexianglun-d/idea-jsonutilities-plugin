@@ -196,8 +196,8 @@ object JsonSchemaService {
         path: String,
         errors: MutableList<String>
     ) {
-        val required = schema["required"]?.takeIf { it.isJsonArray }?.asJsonArray.orEmpty()
-        required.forEach { name ->
+        val required = schema["required"]?.takeIf { it.isJsonArray }?.asJsonArray
+        required?.forEach { name ->
             if (name.isJsonPrimitive && !value.has(name.asString)) {
                 errors.add("$path 缺少必填字段: ${name.asString}")
             }
