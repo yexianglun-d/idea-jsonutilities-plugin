@@ -21,6 +21,7 @@ import thoven.achievement.net.jsonutil.service.FormatConverter
 import thoven.achievement.net.jsonutil.service.JsonCleaner
 import thoven.achievement.net.jsonutil.service.JsonFormatter
 import thoven.achievement.net.jsonutil.service.JsonPathQuery
+import thoven.achievement.net.jsonutil.service.JsonSchemaService
 import thoven.achievement.net.jsonutil.service.JsonToJavaConverter
 import thoven.achievement.net.jsonutil.service.JwtService
 import thoven.achievement.net.jsonutil.service.SqlConverter
@@ -46,6 +47,7 @@ private enum class WorkbenchOperation {
     BASIC,
     JSON_PATH,
     JAVA,
+    SCHEMA,
     SQL,
     FORMAT_CONVERSION,
     JWT
@@ -77,6 +79,7 @@ class JsonToolWindowPanel(private val project: Project) : JPanel(BorderLayout())
     private var currentOperation = WorkbenchOperation.BASIC
     private var currentContext: EndpointContext? = null
     private var resultSourceText = ""
+    private var generatedSchemaText = ""
     private var renderingContext = false
     private lateinit var resultTabs: JBTabbedPane
 
@@ -165,6 +168,13 @@ class JsonToolWindowPanel(private val project: Project) : JPanel(BorderLayout())
                 createHintCard("生成范围", "根据当前请求或响应 JSON 生成 Java DTO")
             ),
             WorkbenchOperation.JAVA.name
+        )
+        parameterCards.add(
+            createParameterGrid(
+                createHintCard("生成 Schema", "根据当前 JSON 示例生成 Draft-07 Schema"),
+                createHintCard("校验 Schema", "生成后替换输入 JSON，再重复校验")
+            ),
+            WorkbenchOperation.SCHEMA.name
         )
         parameterCards.add(
             createParameterGrid(
@@ -261,10 +271,12 @@ class JsonToolWindowPanel(private val project: Project) : JPanel(BorderLayout())
             )
         )
         tabs.addTab(
-            "生成 / 查询",
+            "生成 / 契约",
             createActionGrid(
                 "JSON → Java" to operation(WorkbenchOperation.JAVA) { jsonToJava() },
-                "JSONPath 查询" to operation(WorkbenchOperation.JSON_PATH) { queryJsonPath() }
+                "JSONPath 查询" to operation(WorkbenchOperation.JSON_PATH) { queryJsonPath() },
+                "生成 Schema" to operation(WorkbenchOperation.SCHEMA) { generateSchema() },
+                "校验 Schema" to operation(WorkbenchOperation.SCHEMA) { validateSchema() }
             )
         )
         tabs.addTab(
@@ -477,6 +489,7 @@ class JsonToolWindowPanel(private val project: Project) : JPanel(BorderLayout())
             JButton("清空输出").apply {
                 addActionListener {
                     outputArea.text = ""
+                    generatedSchemaText = ""
                     treeViewer.clear()
                     showSuccess("已清空输出区")
                 }
@@ -620,6 +633,36 @@ class JsonToolWindowPanel(private val project: Project) : JPanel(BorderLayout())
         )
     }
 
+    private fun generateSchema() {
+        val cleaned = requireCleanJson("生成 JSON Schema") ?: return
+        generatedSchemaText = ""
+        val result = JsonSchemaService.generate(cleaned, JsonUtilsSettings.currentIndentSize())
+        if (result.isSuccess) {
+            generatedSchemaText = result.getOrNull().orEmpty()
+        }
+        handleResult(
+            result = result,
+            operationName = "生成 JSON Schema",
+            successMessage = "已生成 JSON Schema",
+            preserveGeneratedSchema = true
+        )
+    }
+
+    private fun validateSchema() {
+        val input = requireCleanJson("校验 JSON Schema") ?: return
+        if (generatedSchemaText.isBlank()) {
+            updateStatus("请先生成 JSON Schema，再替换输入内容后校验", isError = true)
+            return
+        }
+
+        val result = JsonSchemaService.validate(input, generatedSchemaText)
+        if (result.isSuccess) {
+            showSuccess(result.getOrNull().orEmpty())
+        } else {
+            showError("JSON Schema 校验失败", result.exceptionOrNull()?.message)
+        }
+    }
+
     private fun queryJsonPath() {
         val cleaned = requireCleanJson("JSONPath 查询") ?: return
         val path = requireJsonPath() ?: return
@@ -740,11 +783,12 @@ class JsonToolWindowPanel(private val project: Project) : JPanel(BorderLayout())
     private fun handleResult(
         result: Result<String>,
         operationName: String,
-        successMessage: String
+        successMessage: String,
+        preserveGeneratedSchema: Boolean = false
     ) {
         if (result.isSuccess) {
             val text = result.getOrNull().orEmpty()
-            publishResult(text)
+            publishResult(text, preserveGeneratedSchema = preserveGeneratedSchema)
             showSuccess(successMessage)
         } else {
             showError("$operationName 失败", result.exceptionOrNull()?.message)
@@ -754,8 +798,12 @@ class JsonToolWindowPanel(private val project: Project) : JPanel(BorderLayout())
     private fun publishResult(
         text: String,
         sourceText: String = inputArea.text,
-        treeText: String? = text
+        treeText: String? = text,
+        preserveGeneratedSchema: Boolean = false
     ) {
+        if (!preserveGeneratedSchema) {
+            generatedSchemaText = ""
+        }
         resultSourceText = sourceText
         outputArea.text = text
         if (treeText == null) {
@@ -919,6 +967,7 @@ class JsonToolWindowPanel(private val project: Project) : JPanel(BorderLayout())
             }
             inputArea.text = text
             outputArea.text = ""
+            generatedSchemaText = ""
             resultSourceText = text
             treeViewer.clear()
             resultTabs.selectedIndex = 0
@@ -931,6 +980,7 @@ class JsonToolWindowPanel(private val project: Project) : JPanel(BorderLayout())
     private fun clearAll() {
         inputArea.text = ""
         outputArea.text = ""
+        generatedSchemaText = ""
         treeViewer.clear()
         resultTabs.selectedIndex = 0
         showSuccess("已清空输入、输出和树形视图")

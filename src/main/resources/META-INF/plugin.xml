@@ -25,6 +25,7 @@
       <li><b>Decode &amp; Escape / 解码与转义：</b> handle escaped JSON, URL-encoded data, and Base64 payloads</li>
       <li><b>Conversions / 格式转换：</b> JSON ⇌ YAML, JSON ⇌ Properties, JSON ⇌ SQL</li>
       <li><b>Code Generation / 代码生成：</b> generate Java entity classes from JSON</li>
+      <li><b>Contracts / 接口契约：</b> generate JSON Schema from examples and validate later JSON payloads locally</li>
       <li><b>JSONPath / 查询：</b> query and extract data with JSONPath expressions</li>
       <li><b>JWT / 令牌处理：</b> decode, generate, and verify JWT tokens</li>
       <li><b>Tree View / 树形视图：</b> inspect JSON structures with expand and collapse support</li>
