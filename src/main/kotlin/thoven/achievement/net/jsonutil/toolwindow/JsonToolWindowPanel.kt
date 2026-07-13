@@ -14,6 +14,7 @@ import com.intellij.util.ui.JBUI
 import thoven.achievement.net.jsonutil.endpoint.EndpointContext
 import thoven.achievement.net.jsonutil.endpoint.EndpointContextListener
 import thoven.achievement.net.jsonutil.endpoint.EndpointContextService
+import thoven.achievement.net.jsonutil.endpoint.EndpointContextFormatter
 import thoven.achievement.net.jsonutil.endpoint.EndpointWriteBack
 import thoven.achievement.net.jsonutil.endpoint.PayloadKind
 import thoven.achievement.net.jsonutil.service.FormatConverter
@@ -66,6 +67,9 @@ class JsonToolWindowPanel(private val project: Project) : JPanel(BorderLayout())
     private val jwtExpirationSpinner = JSpinner(SpinnerNumberModel(60, 1, 7 * 24 * 60, 1))
     private val statusLabel = JBLabel("准备就绪：粘贴内容后选择上方操作")
     private val endpointSummaryLabel = JBLabel("独立文本模式")
+    private val copyEndpointButton = JButton("复制端点详情").apply {
+        isEnabled = false
+    }
     private val payloadTabs = JBTabbedPane()
     private val parameterCards = JPanel(CardLayout())
     private var currentOperation = WorkbenchOperation.INSPECT
@@ -367,15 +371,21 @@ class JsonToolWindowPanel(private val project: Project) : JPanel(BorderLayout())
         header.border = JBUI.Borders.empty(4, 6)
         val titleRow = JPanel(BorderLayout())
         titleRow.add(endpointSummaryLabel, BorderLayout.WEST)
-        titleRow.add(
+        val actions = JPanel(FlowLayout(FlowLayout.RIGHT, 6, 0))
+        actions.add(
+            copyEndpointButton.apply {
+                addActionListener { copyEndpointDetails() }
+            }
+        )
+        actions.add(
             JButton("清空输入").apply {
                 addActionListener {
                     inputArea.text = ""
                     showSuccess("已清空输入区")
                 }
-            },
-            BorderLayout.EAST
+            }
         )
+        titleRow.add(actions, BorderLayout.EAST)
 
         configurePayloadTabs()
         header.add(titleRow, BorderLayout.NORTH)
@@ -778,6 +788,19 @@ class JsonToolWindowPanel(private val project: Project) : JPanel(BorderLayout())
         showSuccess("已复制结果")
     }
 
+    private fun copyEndpointDetails() {
+        val context = currentContext
+        if (context == null) {
+            updateStatus("当前没有可复制的端点上下文", isError = true)
+            return
+        }
+
+        CopyPasteManager.getInstance().setContents(
+            StringSelection(EndpointContextFormatter.format(context))
+        )
+        showSuccess("已复制端点详情")
+    }
+
     private fun previewOutput() {
         val output = outputArea.text
         if (output.isBlank()) {
@@ -832,6 +855,8 @@ class JsonToolWindowPanel(private val project: Project) : JPanel(BorderLayout())
         currentContext = context
         if (context == null) {
             endpointSummaryLabel.text = "独立文本模式"
+            endpointSummaryLabel.toolTipText = null
+            copyEndpointButton.isEnabled = false
             payloadTabs.isVisible = false
             return
         }
@@ -839,12 +864,9 @@ class JsonToolWindowPanel(private val project: Project) : JPanel(BorderLayout())
         renderingContext = true
         try {
             val endpoint = context.endpoint
-            endpointSummaryLabel.text = if (endpoint == null) {
-                "独立文本模式"
-            } else {
-                val responseState = if (context.response == null) " · 等待响应" else " · 已导入响应"
-                "${endpoint.request.method} ${endpoint.request.target}$responseState"
-            }
+            endpointSummaryLabel.text = EndpointContextFormatter.summary(context)
+            endpointSummaryLabel.toolTipText = EndpointContextFormatter.format(context)
+            copyEndpointButton.isEnabled = true
 
             payloadTabs.isVisible = endpoint != null
             if (endpoint != null) {
