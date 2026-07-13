@@ -69,6 +69,7 @@ class JsonToolWindowPanel(private val project: Project) : JPanel(BorderLayout())
     private val endpointSummaryLabel = JBLabel("独立文本模式")
     private val copyEndpointButton = JButton("复制端点详情").apply {
         isEnabled = false
+        isVisible = false
     }
     private val payloadTabs = JBTabbedPane()
     private val parameterCards = JPanel(CardLayout())
@@ -115,7 +116,7 @@ class JsonToolWindowPanel(private val project: Project) : JPanel(BorderLayout())
         val mainSplitPane = JSplitPane(JSplitPane.VERTICAL_SPLIT)
         mainSplitPane.topComponent = createControlsScrollPane(controlsPanel)
         mainSplitPane.bottomComponent = createWorkspacePanel()
-        mainSplitPane.resizeWeight = 0.34
+        mainSplitPane.resizeWeight = 0.22
         mainSplitPane.setContinuousLayout(true)
         mainSplitPane.border = JBUI.Borders.empty()
         mainSplitPane.topComponent.minimumSize = Dimension(0, JBUI.scale(220))
@@ -123,9 +124,9 @@ class JsonToolWindowPanel(private val project: Project) : JPanel(BorderLayout())
 
         installInitialDividerLocation(
             splitPane = mainSplitPane,
-            proportion = 0.34,
-            minPixels = JBUI.scale(230),
-            maxPixels = JBUI.scale(360)
+            proportion = 0.22,
+            minPixels = JBUI.scale(200),
+            maxPixels = JBUI.scale(285)
         )
 
         add(mainSplitPane, BorderLayout.CENTER)
@@ -228,7 +229,7 @@ class JsonToolWindowPanel(private val project: Project) : JPanel(BorderLayout())
     private fun createOperationPanel(): JComponent {
         val tabs = JBTabbedPane()
         tabs.border = JBUI.Borders.empty()
-        tabs.preferredSize = Dimension(0, JBUI.scale(190))
+        tabs.preferredSize = Dimension(0, JBUI.scale(164))
 
         tabs.addTab(
             "基础",
@@ -269,6 +270,14 @@ class JsonToolWindowPanel(private val project: Project) : JPanel(BorderLayout())
                 "SQL → JSON" to operation(WorkbenchOperation.SQL) { sqlToJson() }
             )
         )
+        tabs.addChangeListener {
+            when (tabs.selectedIndex) {
+                0 -> showParameterCard(WorkbenchOperation.INSPECT)
+                1 -> showParameterCard(WorkbenchOperation.FORMAT_CONVERSION)
+                2 -> showParameterCard(WorkbenchOperation.JAVA)
+                3 -> showParameterCard(WorkbenchOperation.JWT)
+            }
+        }
 
         return tabs
     }
@@ -285,7 +294,7 @@ class JsonToolWindowPanel(private val project: Project) : JPanel(BorderLayout())
         val container = JPanel(BorderLayout())
         container.border = JBUI.Borders.empty(8, 4)
 
-        val grid = JPanel(GridLayout(0, 2, 8, 8))
+        val grid = JPanel(GridLayout(0, 3, 8, 8))
         actions.forEach { (label, action) ->
             grid.add(
                 JButton(label).apply {
@@ -294,7 +303,7 @@ class JsonToolWindowPanel(private val project: Project) : JPanel(BorderLayout())
                 }
             )
         }
-        if (actions.size % 2 != 0) {
+        repeat((3 - actions.size % 3) % 3) {
             grid.add(JPanel())
         }
 
@@ -857,6 +866,7 @@ class JsonToolWindowPanel(private val project: Project) : JPanel(BorderLayout())
             endpointSummaryLabel.text = "独立文本模式"
             endpointSummaryLabel.toolTipText = null
             copyEndpointButton.isEnabled = false
+            copyEndpointButton.isVisible = false
             payloadTabs.isVisible = false
             return
         }
@@ -867,6 +877,7 @@ class JsonToolWindowPanel(private val project: Project) : JPanel(BorderLayout())
             endpointSummaryLabel.text = EndpointContextFormatter.summary(context)
             endpointSummaryLabel.toolTipText = EndpointContextFormatter.format(context)
             copyEndpointButton.isEnabled = true
+            copyEndpointButton.isVisible = true
 
             payloadTabs.isVisible = endpoint != null
             if (endpoint != null) {
