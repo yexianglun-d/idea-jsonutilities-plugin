@@ -1,6 +1,9 @@
 package thoven.achievement.net.jsonutil.toolwindow
 
+import com.intellij.openapi.Disposable
+import com.intellij.openapi.ide.CopyPasteManager
 import com.intellij.openapi.project.Project
+import com.intellij.openapi.util.TextRange
 import com.intellij.ui.JBColor
 import com.intellij.ui.components.JBLabel
 import com.intellij.ui.components.JBScrollPane
@@ -8,6 +11,11 @@ import com.intellij.ui.components.JBTabbedPane
 import com.intellij.ui.components.JBTextArea
 import com.intellij.ui.components.JBTextField
 import com.intellij.util.ui.JBUI
+import thoven.achievement.net.jsonutil.endpoint.EndpointContext
+import thoven.achievement.net.jsonutil.endpoint.EndpointContextListener
+import thoven.achievement.net.jsonutil.endpoint.EndpointContextService
+import thoven.achievement.net.jsonutil.endpoint.EndpointWriteBack
+import thoven.achievement.net.jsonutil.endpoint.PayloadKind
 import thoven.achievement.net.jsonutil.service.FormatConverter
 import thoven.achievement.net.jsonutil.service.JsonCleaner
 import thoven.achievement.net.jsonutil.service.JsonFormatter
@@ -16,10 +24,14 @@ import thoven.achievement.net.jsonutil.service.JsonToJavaConverter
 import thoven.achievement.net.jsonutil.service.JwtService
 import thoven.achievement.net.jsonutil.service.SqlConverter
 import thoven.achievement.net.jsonutil.settings.JsonUtilsSettings
+import thoven.achievement.net.jsonutil.ui.JsonResultDiffDialog
 import thoven.achievement.net.jsonutil.ui.JsonTreeViewer
 import java.awt.BorderLayout
+import java.awt.CardLayout
 import java.awt.Dimension
+import java.awt.FlowLayout
 import java.awt.GridLayout
+import java.awt.datatransfer.StringSelection
 import javax.swing.BorderFactory
 import javax.swing.JButton
 import javax.swing.JComponent
@@ -27,11 +39,21 @@ import javax.swing.JPanel
 import javax.swing.JSpinner
 import javax.swing.JSplitPane
 import javax.swing.SpinnerNumberModel
+import javax.swing.SwingUtilities
+
+private enum class WorkbenchOperation {
+    INSPECT,
+    JAVA,
+    SQL,
+    FORMAT_CONVERSION,
+    JWT
+}
 
 /**
  * JSON 工具窗口主面板
  */
-class JsonToolWindowPanel(private val project: Project) : JPanel(BorderLayout()) {
+class JsonToolWindowPanel(private val project: Project) : JPanel(BorderLayout()), Disposable,
+    EndpointContextListener {
 
     private val inputArea = JBTextArea()
     private val outputArea = JBTextArea()
@@ -43,11 +65,31 @@ class JsonToolWindowPanel(private val project: Project) : JPanel(BorderLayout())
     private val jwtSecretField = JBTextField()
     private val jwtExpirationSpinner = JSpinner(SpinnerNumberModel(60, 1, 7 * 24 * 60, 1))
     private val statusLabel = JBLabel("准备就绪：粘贴内容后选择上方操作")
+    private val endpointSummaryLabel = JBLabel("独立文本模式")
+    private val payloadTabs = JBTabbedPane()
+    private val parameterCards = JPanel(CardLayout())
+    private var currentOperation = WorkbenchOperation.INSPECT
+    private var currentContext: EndpointContext? = null
+    private var resultSourceText = ""
+    private var renderingContext = false
     private lateinit var resultTabs: JBTabbedPane
 
     init {
         configureFields()
         setupUI()
+        EndpointContextService.getInstance(project).addListener(this, this)
+    }
+
+    override fun dispose() {
+        // Context listener is removed by EndpointContextService through this Disposable.
+    }
+
+    override fun contextChanged(context: EndpointContext?) {
+        if (SwingUtilities.isEventDispatchThread()) {
+            renderContext(context)
+        } else {
+            SwingUtilities.invokeLater { renderContext(context) }
+        }
     }
 
     private fun configureFields() {
@@ -62,39 +104,97 @@ class JsonToolWindowPanel(private val project: Project) : JPanel(BorderLayout())
     private fun setupUI() {
         border = JBUI.Borders.empty(10)
 
-        val headerPanel = JPanel(BorderLayout(0, 10))
-        headerPanel.add(createParameterPanel(), BorderLayout.NORTH)
-        headerPanel.add(createOperationPanel(), BorderLayout.CENTER)
-        add(headerPanel, BorderLayout.NORTH)
-        add(createWorkspacePanel(), BorderLayout.CENTER)
+        val controlsPanel = JPanel(BorderLayout(0, 10))
+        controlsPanel.add(createParameterPanel(), BorderLayout.NORTH)
+        controlsPanel.add(createOperationPanel(), BorderLayout.CENTER)
+
+        val mainSplitPane = JSplitPane(JSplitPane.VERTICAL_SPLIT)
+        mainSplitPane.topComponent = createControlsScrollPane(controlsPanel)
+        mainSplitPane.bottomComponent = createWorkspacePanel()
+        mainSplitPane.resizeWeight = 0.34
+        mainSplitPane.setContinuousLayout(true)
+        mainSplitPane.border = JBUI.Borders.empty()
+        mainSplitPane.topComponent.minimumSize = Dimension(0, JBUI.scale(220))
+        mainSplitPane.bottomComponent.minimumSize = Dimension(0, JBUI.scale(260))
+
+        installInitialDividerLocation(
+            splitPane = mainSplitPane,
+            proportion = 0.34,
+            minPixels = JBUI.scale(230),
+            maxPixels = JBUI.scale(360)
+        )
+
+        add(mainSplitPane, BorderLayout.CENTER)
+    }
+
+    private fun createControlsScrollPane(content: JComponent): JComponent {
+        return JBScrollPane(content).apply {
+            border = JBUI.Borders.empty()
+            horizontalScrollBarPolicy = JBScrollPane.HORIZONTAL_SCROLLBAR_NEVER
+        }
     }
 
     private fun createParameterPanel(): JComponent {
         val panel = JPanel(BorderLayout(0, 8))
         panel.border = BorderFactory.createTitledBorder("操作参数")
 
-        val fieldsPanel = JPanel(GridLayout(0, 2, 8, 8))
-        fieldsPanel.border = JBUI.Borders.empty(6)
-        fieldsPanel.add(createFieldCard("Java 类名", classNameField))
-        fieldsPanel.add(createFieldCard("表名", tableNameField))
-        fieldsPanel.add(createFieldCard("JSONPath", jsonPathField))
-        fieldsPanel.add(createFieldCard("JWT Secret", jwtSecretField))
-        fieldsPanel.add(createFieldCard("过期分钟", jwtExpirationSpinner))
-        fieldsPanel.add(
-            createHintCard(
-                "格式化缩进",
-                "读取自 Settings > JSON Utilities（当前 ${JsonUtilsSettings.currentIndentSize()} 空格）"
-            )
+        parameterCards.border = JBUI.Borders.empty(6)
+        parameterCards.add(
+            createParameterGrid(
+                createFieldCard("JSONPath", jsonPathField),
+                createHintCard("使用提示", "例如 $.data.items[0].id")
+            ),
+            WorkbenchOperation.INSPECT.name
         )
-        fieldsPanel.add(
-            createHintCard(
-                "输入支持",
-                "同一面板内支持 JSON、YAML、Properties、SQL、JWT，并自动刷新结构视图"
-            )
+        parameterCards.add(
+            createParameterGrid(
+                createFieldCard("Java 类名", classNameField),
+                createHintCard("生成范围", "根据当前请求或响应 JSON 生成 Java DTO")
+            ),
+            WorkbenchOperation.JAVA.name
+        )
+        parameterCards.add(
+            createParameterGrid(
+                createFieldCard("表名", tableNameField),
+                createHintCard("输出范围", "生成 SQL INSERT 或 CREATE TABLE")
+            ),
+            WorkbenchOperation.SQL.name
+        )
+        parameterCards.add(
+            createParameterGrid(
+                createHintCard(
+                    "格式化缩进",
+                    "读取自 Settings > JSON Utilities（当前 ${JsonUtilsSettings.currentIndentSize()} 空格）"
+                ),
+                createHintCard("输入支持", "支持 JSON、YAML、Properties、SQL、JWT")
+            ),
+            WorkbenchOperation.FORMAT_CONVERSION.name
+        )
+        parameterCards.add(
+            createParameterGrid(
+                createFieldCard("JWT Secret", jwtSecretField),
+                createFieldCard("过期分钟", jwtExpirationSpinner)
+            ),
+            WorkbenchOperation.JWT.name
         )
 
-        panel.add(fieldsPanel, BorderLayout.CENTER)
+        showParameterCard(WorkbenchOperation.INSPECT)
+        panel.add(parameterCards, BorderLayout.CENTER)
         return panel
+    }
+
+    private fun createParameterGrid(vararg components: JComponent): JComponent {
+        val panel = JPanel(GridLayout(0, 2, 8, 8))
+        components.forEach { panel.add(it) }
+        if (components.size % 2 != 0) {
+            panel.add(JPanel())
+        }
+        return panel
+    }
+
+    private fun showParameterCard(operation: WorkbenchOperation) {
+        currentOperation = operation
+        (parameterCards.layout as CardLayout).show(parameterCards, operation.name)
     }
 
     private fun createFieldCard(label: String, component: JComponent): JComponent {
@@ -124,49 +224,57 @@ class JsonToolWindowPanel(private val project: Project) : JPanel(BorderLayout())
     private fun createOperationPanel(): JComponent {
         val tabs = JBTabbedPane()
         tabs.border = JBUI.Borders.empty()
-        tabs.preferredSize = Dimension(0, 230)
+        tabs.preferredSize = Dimension(0, JBUI.scale(190))
 
         tabs.addTab(
             "基础",
             createActionGrid(
-                "格式化" to { formatJson() },
-                "压缩" to { compactJson() },
-                "清理修复" to { cleanJson() },
-                "解转义" to { unescapeJson() },
-                "转义" to { escapeJson() },
-                "验证 JSON" to { validateJson() },
-                "清空" to { clearAll() }
+                "格式化" to operation(WorkbenchOperation.INSPECT) { formatJson() },
+                "压缩" to operation(WorkbenchOperation.INSPECT) { compactJson() },
+                "清理修复" to operation(WorkbenchOperation.INSPECT) { cleanJson() },
+                "解转义" to operation(WorkbenchOperation.INSPECT) { unescapeJson() },
+                "转义" to operation(WorkbenchOperation.INSPECT) { escapeJson() },
+                "验证 JSON" to operation(WorkbenchOperation.INSPECT) { validateJson() },
+                "清空" to operation(WorkbenchOperation.INSPECT) { clearAll() }
             )
         )
         tabs.addTab(
             "转换",
             createActionGrid(
-                "JSON → YAML" to { jsonToYaml() },
-                "YAML → JSON" to { yamlToJson() },
-                "JSON → Properties" to { jsonToProperties() },
-                "Properties → JSON" to { propertiesToJson() }
+                "JSON → YAML" to operation(WorkbenchOperation.FORMAT_CONVERSION) { jsonToYaml() },
+                "YAML → JSON" to operation(WorkbenchOperation.FORMAT_CONVERSION) { yamlToJson() },
+                "JSON → Properties" to operation(WorkbenchOperation.FORMAT_CONVERSION) { jsonToProperties() },
+                "Properties → JSON" to operation(WorkbenchOperation.FORMAT_CONVERSION) { propertiesToJson() }
             )
         )
         tabs.addTab(
             "生成 / 查询",
             createActionGrid(
-                "JSON → Java" to { jsonToJava() },
-                "JSONPath 查询" to { queryJsonPath() }
+                "JSON → Java" to operation(WorkbenchOperation.JAVA) { jsonToJava() },
+                "JSONPath 查询" to operation(WorkbenchOperation.INSPECT) { queryJsonPath() }
             )
         )
         tabs.addTab(
             "JWT / SQL",
             createActionGrid(
-                "JWT 解码" to { jwtDecode() },
-                "生成 JWT" to { jwtGenerate() },
-                "验证 JWT" to { jwtVerify() },
-                "JSON → SQL INSERT" to { jsonToSqlInsert() },
-                "JSON → CREATE TABLE" to { jsonToCreateTable() },
-                "SQL → JSON" to { sqlToJson() }
+                "JWT 解码" to operation(WorkbenchOperation.JWT) { jwtDecode() },
+                "生成 JWT" to operation(WorkbenchOperation.JWT) { jwtGenerate() },
+                "验证 JWT" to operation(WorkbenchOperation.JWT) { jwtVerify() },
+                "JSON → SQL INSERT" to operation(WorkbenchOperation.SQL) { jsonToSqlInsert() },
+                "JSON → CREATE TABLE" to operation(WorkbenchOperation.SQL) { jsonToCreateTable() },
+                "SQL → JSON" to operation(WorkbenchOperation.SQL) { sqlToJson() }
             )
         )
 
         return tabs
+    }
+
+    private fun operation(
+        operation: WorkbenchOperation,
+        action: () -> Unit
+    ): () -> Unit = {
+        showParameterCard(operation)
+        action()
     }
 
     private fun createActionGrid(vararg actions: Pair<String, () -> Unit>): JComponent {
@@ -197,13 +305,43 @@ class JsonToolWindowPanel(private val project: Project) : JPanel(BorderLayout())
         val splitPane = JSplitPane(JSplitPane.VERTICAL_SPLIT)
         splitPane.topComponent = createInputPanel()
         splitPane.bottomComponent = createOutputPanel()
-        splitPane.resizeWeight = 0.48
-        splitPane.dividerLocation = 320
+        splitPane.resizeWeight = 0.6
+        splitPane.setContinuousLayout(true)
         splitPane.border = JBUI.Borders.empty()
+        splitPane.topComponent.minimumSize = Dimension(0, JBUI.scale(170))
+        splitPane.bottomComponent.minimumSize = Dimension(0, JBUI.scale(170))
+
+        installInitialDividerLocation(
+            splitPane = splitPane,
+            proportion = 0.6,
+            minPixels = JBUI.scale(180),
+            maxPixels = JBUI.scale(420)
+        )
 
         panel.add(splitPane, BorderLayout.CENTER)
         panel.add(createStatusBar(), BorderLayout.SOUTH)
         return panel
+    }
+
+    private fun installInitialDividerLocation(
+        splitPane: JSplitPane,
+        proportion: Double,
+        minPixels: Int,
+        maxPixels: Int
+    ) {
+        SwingUtilities.invokeLater {
+            val availableSize = when (splitPane.orientation) {
+                JSplitPane.VERTICAL_SPLIT -> splitPane.height
+                else -> splitPane.width
+            }
+
+            if (availableSize <= 0) {
+                return@invokeLater
+            }
+
+            val target = (availableSize * proportion).toInt().coerceIn(minPixels, maxPixels)
+            splitPane.dividerLocation = target
+        }
     }
 
     private fun configureTextAreas() {
@@ -225,10 +363,11 @@ class JsonToolWindowPanel(private val project: Project) : JPanel(BorderLayout())
         val panel = JPanel(BorderLayout(0, 6))
         panel.border = BorderFactory.createTitledBorder("输入")
 
-        val header = JPanel(BorderLayout())
+        val header = JPanel(BorderLayout(0, 4))
         header.border = JBUI.Borders.empty(4, 6)
-        header.add(JBLabel("支持 JSON / YAML / Properties / SQL / JWT"), BorderLayout.WEST)
-        header.add(
+        val titleRow = JPanel(BorderLayout())
+        titleRow.add(endpointSummaryLabel, BorderLayout.WEST)
+        titleRow.add(
             JButton("清空输入").apply {
                 addActionListener {
                     inputArea.text = ""
@@ -238,9 +377,31 @@ class JsonToolWindowPanel(private val project: Project) : JPanel(BorderLayout())
             BorderLayout.EAST
         )
 
+        configurePayloadTabs()
+        header.add(titleRow, BorderLayout.NORTH)
+        header.add(payloadTabs, BorderLayout.CENTER)
         panel.add(header, BorderLayout.NORTH)
         panel.add(JBScrollPane(inputArea), BorderLayout.CENTER)
         return panel
+    }
+
+    private fun configurePayloadTabs() {
+        payloadTabs.removeAll()
+        payloadTabs.addTab("请求", JPanel())
+        payloadTabs.addTab("响应", JPanel())
+        payloadTabs.preferredSize = Dimension(0, JBUI.scale(30))
+        payloadTabs.isVisible = false
+        payloadTabs.addChangeListener {
+            if (renderingContext) {
+                return@addChangeListener
+            }
+            val kind = when (payloadTabs.selectedIndex) {
+                0 -> PayloadKind.REQUEST
+                1 -> PayloadKind.RESPONSE
+                else -> return@addChangeListener
+            }
+            EndpointContextService.getInstance(project).selectPayload(kind)
+        }
     }
 
     private fun createOutputPanel(): JComponent {
@@ -251,7 +412,22 @@ class JsonToolWindowPanel(private val project: Project) : JPanel(BorderLayout())
         header.border = JBUI.Borders.empty(4, 6)
         header.add(JBLabel("输出结果会自动尝试刷新树形结构"), BorderLayout.WEST)
 
-        val actions = JPanel(GridLayout(1, 2, 8, 0))
+        val actions = JPanel(FlowLayout(FlowLayout.RIGHT, 6, 0))
+        actions.add(
+            JButton("复制结果").apply {
+                addActionListener { copyOutput() }
+            }
+        )
+        actions.add(
+            JButton("预览差异").apply {
+                addActionListener { previewOutput() }
+            }
+        )
+        actions.add(
+            JButton("写回源内容").apply {
+                addActionListener { writeOutputBack() }
+            }
+        )
         actions.add(
             JButton("输出覆盖输入").apply {
                 addActionListener { promoteOutputToInput() }
@@ -324,9 +500,7 @@ class JsonToolWindowPanel(private val project: Project) : JPanel(BorderLayout())
         val result = JsonCleaner.clean(input)
         if (result.isSuccess) {
             val cleaned = result.getOrNull().orEmpty()
-            outputArea.text = cleaned
-            updateTreeIfJson(cleaned)
-            resultTabs.selectedIndex = 0
+            publishResult(cleaned)
             showSuccess("已清理并修复 JSON，可继续格式化或转换")
         } else {
             showError("清理失败", result.exceptionOrNull()?.message)
@@ -336,17 +510,13 @@ class JsonToolWindowPanel(private val project: Project) : JPanel(BorderLayout())
     private fun unescapeJson() {
         val input = requireInput() ?: return
         val result = JsonCleaner.unescapeJson(input)
-        outputArea.text = result
-        updateTreeIfJson(result)
-        resultTabs.selectedIndex = 0
+        publishResult(result)
         showSuccess(if (result == input.trim()) "未检测到需要继续解转义的内容" else "已完成解转义")
     }
 
     private fun escapeJson() {
         val input = requireInput() ?: return
-        outputArea.text = JsonCleaner.escapeJson(input)
-        treeViewer.clear()
-        resultTabs.selectedIndex = 0
+        publishResult(JsonCleaner.escapeJson(input), treeText = null)
         showSuccess("已生成转义后的字符串")
     }
 
@@ -354,9 +524,10 @@ class JsonToolWindowPanel(private val project: Project) : JPanel(BorderLayout())
         val input = requireInput() ?: return
         val result = JsonFormatter.validate(input)
         if (result.isSuccess) {
-            outputArea.text = "JSON 校验通过，可以继续进行格式化、转换或树形浏览。"
-            updateTreeIfJson(input)
-            resultTabs.selectedIndex = 0
+            publishResult(
+                text = "JSON 校验通过，可以继续进行格式化、转换或树形浏览。",
+                treeText = input
+            )
             showSuccess("JSON 校验通过")
         } else {
             showError("JSON 校验失败", result.exceptionOrNull()?.message)
@@ -533,13 +704,26 @@ class JsonToolWindowPanel(private val project: Project) : JPanel(BorderLayout())
     ) {
         if (result.isSuccess) {
             val text = result.getOrNull().orEmpty()
-            outputArea.text = text
-            updateTreeIfJson(text)
-            resultTabs.selectedIndex = 0
+            publishResult(text)
             showSuccess(successMessage)
         } else {
             showError("$operationName 失败", result.exceptionOrNull()?.message)
         }
+    }
+
+    private fun publishResult(
+        text: String,
+        sourceText: String = inputArea.text,
+        treeText: String? = text
+    ) {
+        resultSourceText = sourceText
+        outputArea.text = text
+        if (treeText == null) {
+            treeViewer.clear()
+        } else {
+            updateTreeIfJson(treeText)
+        }
+        resultTabs.selectedIndex = 0
     }
 
     private fun updateTreeIfJson(text: String) {
@@ -554,7 +738,6 @@ class JsonToolWindowPanel(private val project: Project) : JPanel(BorderLayout())
     private fun showError(title: String, message: String?) {
         val detail = message?.takeIf { it.isNotBlank() } ?: "未知错误"
         val fullMessage = "$title：$detail"
-        outputArea.text = fullMessage
         treeViewer.clear()
         resultTabs.selectedIndex = 0
         updateStatus(fullMessage, isError = true)
@@ -582,6 +765,113 @@ class JsonToolWindowPanel(private val project: Project) : JPanel(BorderLayout())
 
         inputArea.text = outputArea.text
         showSuccess("已将输出内容回填到输入区")
+    }
+
+    private fun copyOutput() {
+        val output = outputArea.text
+        if (output.isBlank()) {
+            updateStatus("当前没有可复制的结果", isError = true)
+            return
+        }
+
+        CopyPasteManager.getInstance().setContents(StringSelection(output))
+        showSuccess("已复制结果")
+    }
+
+    private fun previewOutput() {
+        val output = outputArea.text
+        if (output.isBlank()) {
+            updateStatus("当前没有可预览的结果", isError = true)
+            return
+        }
+
+        val original = resultSourceText.ifBlank { inputArea.text }
+        if (original.isBlank()) {
+            updateStatus("当前没有可比较的输入内容", isError = true)
+            return
+        }
+
+        JsonResultDiffDialog.show(project, "API Workbench 结果预览", original, output)
+    }
+
+    private fun writeOutputBack() {
+        val output = outputArea.text
+        if (output.isBlank()) {
+            updateStatus("当前没有可写回的结果", isError = true)
+            return
+        }
+
+        val context = currentContext
+        val target = context?.activeWriteTarget()
+        if (context == null || target == null) {
+            updateStatus("当前内容没有可写回的源文档", isError = true)
+            return
+        }
+
+        val writeResult = EndpointWriteBack.replace(project, target, output)
+        if (writeResult.isFailure) {
+            showError("写回失败", writeResult.exceptionOrNull()?.message)
+            return
+        }
+
+        val updatedTarget = target.copy(
+            range = TextRange(target.range.startOffset, target.range.startOffset + output.length),
+            expectedText = output
+        )
+        EndpointContextService.getInstance(project).updateWriteTarget(
+            kind = context.activePayload,
+            target = updatedTarget,
+            updatedText = output
+        )
+        inputArea.text = output
+        resultSourceText = output
+        showSuccess("已安全写回源内容")
+    }
+
+    private fun renderContext(context: EndpointContext?) {
+        currentContext = context
+        if (context == null) {
+            endpointSummaryLabel.text = "独立文本模式"
+            payloadTabs.isVisible = false
+            return
+        }
+
+        renderingContext = true
+        try {
+            val endpoint = context.endpoint
+            endpointSummaryLabel.text = if (endpoint == null) {
+                "独立文本模式"
+            } else {
+                val responseState = if (context.response == null) " · 等待响应" else " · 已导入响应"
+                "${endpoint.request.method} ${endpoint.request.target}$responseState"
+            }
+
+            payloadTabs.isVisible = endpoint != null
+            if (endpoint != null) {
+                val selectedIndex = when (context.activePayload) {
+                    PayloadKind.REQUEST -> 0
+                    PayloadKind.RESPONSE -> 1
+                    PayloadKind.STANDALONE -> 0
+                }
+                if (payloadTabs.selectedIndex != selectedIndex) {
+                    payloadTabs.selectedIndex = selectedIndex
+                }
+            }
+
+            val text = when (context.activePayload) {
+                PayloadKind.REQUEST -> context.endpoint?.request?.body?.text.orEmpty()
+                PayloadKind.RESPONSE,
+                PayloadKind.STANDALONE -> context.response?.text.orEmpty()
+            }
+            inputArea.text = text
+            outputArea.text = ""
+            resultSourceText = text
+            treeViewer.clear()
+            resultTabs.selectedIndex = 0
+            showSuccess(if (endpoint == null) "已加载独立文本" else "已加载当前接口端点")
+        } finally {
+            renderingContext = false
+        }
     }
 
     private fun clearAll() {

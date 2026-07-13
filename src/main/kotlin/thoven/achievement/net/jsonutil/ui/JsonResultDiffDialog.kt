@@ -1,7 +1,7 @@
 package thoven.achievement.net.jsonutil.ui
 
 import com.intellij.diff.DiffManager
-import com.intellij.diff.contents.DiffContentFactory
+import com.intellij.diff.DiffContentFactory
 import com.intellij.diff.requests.SimpleDiffRequest
 import com.intellij.openapi.project.Project
 

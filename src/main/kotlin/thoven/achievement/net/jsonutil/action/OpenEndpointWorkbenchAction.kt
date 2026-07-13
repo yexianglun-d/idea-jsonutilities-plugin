@@ -32,9 +32,18 @@ class OpenEndpointWorkbenchAction : AnAction() {
                 sourceFilePath = virtualFile?.path
             )
 
-            parsed.getOrElse {
+            parsed.getOrNull()?.let { endpoint ->
+                EndpointContext(
+                    endpoint = endpoint,
+                    response = null,
+                    activePayload = PayloadKind.REQUEST
+                )
+            } ?: run {
                 createStandaloneContext(editor, selectionModel.selectedText)
-                    ?: return showError(project, "当前 HTTP 请求无法解析: ${it.message}")
+                    ?: return showError(
+                        project,
+                        "当前 HTTP 请求无法解析: ${parsed.exceptionOrNull()?.message}"
+                    )
             }
         } else {
             createStandaloneContext(editor, selectionModel.selectedText)

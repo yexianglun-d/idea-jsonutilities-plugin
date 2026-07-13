@@ -52,7 +52,7 @@ class HttpFileParserTest {
             # request comment
             GET {{host}}/users?sort=id
             X-Trace: trace:with:colons
-            X-Token: {{$random.uuid}}
+            X-Token: {${'$'}{${'$'}random.uuid}}
         """.trimIndent()
 
         val request = HttpFileParser.parse(source, source.indexOf("users")).getOrThrow().request
@@ -60,7 +60,7 @@ class HttpFileParserTest {
         assertEquals("GET", request.method)
         assertEquals("{{host}}/users?sort=id", request.target)
         assertEquals("trace:with:colons", request.headers["X-Trace"])
-        assertEquals("{{$random.uuid}}", request.headers["X-Token"])
+        assertEquals("{{${'$'}random.uuid}}", request.headers["X-Token"])
         assertTrue(request.body == null)
     }
 

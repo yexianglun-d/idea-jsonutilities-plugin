@@ -73,6 +73,47 @@ internal class EndpointContextState {
         }
     }
 
+    fun updateWriteTarget(
+        kind: PayloadKind,
+        target: EndpointWriteTarget?,
+        updatedText: String? = null
+    ) {
+        val currentContext = context ?: return
+        val targets = currentContext.writeTargets.toMutableMap()
+        if (target == null) {
+            targets.remove(kind)
+        } else {
+            targets[kind] = target
+        }
+
+        val text = updatedText ?: target?.expectedText
+        val updatedEndpoint = if (kind == PayloadKind.REQUEST && text != null) {
+            currentContext.endpoint?.let { endpoint ->
+                endpoint.copy(
+                    request = endpoint.request.copy(
+                        body = endpoint.request.body?.copy(text = text)
+                    )
+                )
+            }
+        } else {
+            currentContext.endpoint
+        }
+        val updatedResponse = if (
+            (kind == PayloadKind.RESPONSE || kind == PayloadKind.STANDALONE) && text != null
+        ) {
+            currentContext.response?.copy(text = text)
+        } else {
+            currentContext.response
+        }
+
+        context = currentContext.copy(
+            endpoint = updatedEndpoint,
+            response = updatedResponse,
+            writeTargets = targets
+        )
+        notifyListeners()
+    }
+
     fun clear() {
         if (context != null) {
             context = null
@@ -111,6 +152,14 @@ class EndpointContextService {
 
     fun selectPayload(kind: PayloadKind) {
         state.selectPayload(kind)
+    }
+
+    fun updateWriteTarget(
+        kind: PayloadKind,
+        target: EndpointWriteTarget?,
+        updatedText: String? = null
+    ) {
+        state.updateWriteTarget(kind, target, updatedText)
     }
 
     fun activeWriteTarget(): EndpointWriteTarget? = state.current()?.activeWriteTarget()

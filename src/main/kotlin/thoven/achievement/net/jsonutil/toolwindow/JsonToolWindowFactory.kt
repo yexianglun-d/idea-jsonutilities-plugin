@@ -13,8 +13,7 @@ class JsonToolWindowFactory : ToolWindowFactory {
     override fun createToolWindowContent(project: Project, toolWindow: ToolWindow) {
         val jsonToolWindow = JsonToolWindowPanel(project)
         val contentFactory = ContentFactory.getInstance()
-        val content = contentFactory.createContent(jsonToolWindow, "", false)
+        val content = contentFactory.createContent(jsonToolWindow, "", true)
         toolWindow.contentManager.addContent(content)
     }
 }
-
