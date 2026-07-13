@@ -43,7 +43,8 @@ import javax.swing.SpinnerNumberModel
 import javax.swing.SwingUtilities
 
 private enum class WorkbenchOperation {
-    INSPECT,
+    BASIC,
+    JSON_PATH,
     JAVA,
     SQL,
     FORMAT_CONVERSION,
@@ -73,7 +74,7 @@ class JsonToolWindowPanel(private val project: Project) : JPanel(BorderLayout())
     }
     private val payloadTabs = JBTabbedPane()
     private val parameterCards = JPanel(CardLayout())
-    private var currentOperation = WorkbenchOperation.INSPECT
+    private var currentOperation = WorkbenchOperation.BASIC
     private var currentContext: EndpointContext? = null
     private var resultSourceText = ""
     private var renderingContext = false
@@ -146,10 +147,17 @@ class JsonToolWindowPanel(private val project: Project) : JPanel(BorderLayout())
         parameterCards.border = JBUI.Borders.empty(6)
         parameterCards.add(
             createParameterGrid(
+                createHintCard("快速开始", "粘贴内容后选择上方操作"),
+                createHintCard("输入支持", "JSON、YAML、Properties、SQL、JWT")
+            ),
+            WorkbenchOperation.BASIC.name
+        )
+        parameterCards.add(
+            createParameterGrid(
                 createFieldCard("JSONPath", jsonPathField),
                 createHintCard("使用提示", "例如 $.data.items[0].id")
             ),
-            WorkbenchOperation.INSPECT.name
+            WorkbenchOperation.JSON_PATH.name
         )
         parameterCards.add(
             createParameterGrid(
@@ -183,7 +191,7 @@ class JsonToolWindowPanel(private val project: Project) : JPanel(BorderLayout())
             WorkbenchOperation.JWT.name
         )
 
-        showParameterCard(WorkbenchOperation.INSPECT)
+        showParameterCard(WorkbenchOperation.BASIC)
         panel.add(parameterCards, BorderLayout.CENTER)
         return panel
     }
@@ -233,14 +241,14 @@ class JsonToolWindowPanel(private val project: Project) : JPanel(BorderLayout())
 
         tabs.addTab(
             "基础",
-            createActionGrid(
-                "格式化" to operation(WorkbenchOperation.INSPECT) { formatJson() },
-                "压缩" to operation(WorkbenchOperation.INSPECT) { compactJson() },
-                "清理修复" to operation(WorkbenchOperation.INSPECT) { cleanJson() },
-                "解转义" to operation(WorkbenchOperation.INSPECT) { unescapeJson() },
-                "转义" to operation(WorkbenchOperation.INSPECT) { escapeJson() },
-                "验证 JSON" to operation(WorkbenchOperation.INSPECT) { validateJson() },
-                "清空" to operation(WorkbenchOperation.INSPECT) { clearAll() }
+            createActionGrid(4,
+                "格式化" to operation(WorkbenchOperation.BASIC) { formatJson() },
+                "压缩" to operation(WorkbenchOperation.BASIC) { compactJson() },
+                "清理修复" to operation(WorkbenchOperation.BASIC) { cleanJson() },
+                "解转义" to operation(WorkbenchOperation.BASIC) { unescapeJson() },
+                "转义" to operation(WorkbenchOperation.BASIC) { escapeJson() },
+                "验证 JSON" to operation(WorkbenchOperation.BASIC) { validateJson() },
+                "清空" to operation(WorkbenchOperation.BASIC) { clearAll() }
             )
         )
         tabs.addTab(
@@ -256,15 +264,20 @@ class JsonToolWindowPanel(private val project: Project) : JPanel(BorderLayout())
             "生成 / 查询",
             createActionGrid(
                 "JSON → Java" to operation(WorkbenchOperation.JAVA) { jsonToJava() },
-                "JSONPath 查询" to operation(WorkbenchOperation.INSPECT) { queryJsonPath() }
+                "JSONPath 查询" to operation(WorkbenchOperation.JSON_PATH) { queryJsonPath() }
             )
         )
         tabs.addTab(
-            "JWT / SQL",
+            "JWT",
             createActionGrid(
                 "JWT 解码" to operation(WorkbenchOperation.JWT) { jwtDecode() },
                 "生成 JWT" to operation(WorkbenchOperation.JWT) { jwtGenerate() },
-                "验证 JWT" to operation(WorkbenchOperation.JWT) { jwtVerify() },
+                "验证 JWT" to operation(WorkbenchOperation.JWT) { jwtVerify() }
+            )
+        )
+        tabs.addTab(
+            "SQL",
+            createActionGrid(
                 "JSON → SQL INSERT" to operation(WorkbenchOperation.SQL) { jsonToSqlInsert() },
                 "JSON → CREATE TABLE" to operation(WorkbenchOperation.SQL) { jsonToCreateTable() },
                 "SQL → JSON" to operation(WorkbenchOperation.SQL) { sqlToJson() }
@@ -272,10 +285,11 @@ class JsonToolWindowPanel(private val project: Project) : JPanel(BorderLayout())
         )
         tabs.addChangeListener {
             when (tabs.selectedIndex) {
-                0 -> showParameterCard(WorkbenchOperation.INSPECT)
+                0 -> showParameterCard(WorkbenchOperation.BASIC)
                 1 -> showParameterCard(WorkbenchOperation.FORMAT_CONVERSION)
                 2 -> showParameterCard(WorkbenchOperation.JAVA)
                 3 -> showParameterCard(WorkbenchOperation.JWT)
+                4 -> showParameterCard(WorkbenchOperation.SQL)
             }
         }
 
@@ -291,10 +305,17 @@ class JsonToolWindowPanel(private val project: Project) : JPanel(BorderLayout())
     }
 
     private fun createActionGrid(vararg actions: Pair<String, () -> Unit>): JComponent {
+        return createActionGrid(3, *actions)
+    }
+
+    private fun createActionGrid(
+        columns: Int,
+        vararg actions: Pair<String, () -> Unit>
+    ): JComponent {
         val container = JPanel(BorderLayout())
         container.border = JBUI.Borders.empty(8, 4)
 
-        val grid = JPanel(GridLayout(0, 3, 8, 8))
+        val grid = JPanel(GridLayout(0, columns, 8, 8))
         actions.forEach { (label, action) ->
             grid.add(
                 JButton(label).apply {
@@ -303,7 +324,7 @@ class JsonToolWindowPanel(private val project: Project) : JPanel(BorderLayout())
                 }
             )
         }
-        repeat((3 - actions.size % 3) % 3) {
+        repeat((columns - actions.size % columns) % columns) {
             grid.add(JPanel())
         }
 
@@ -427,9 +448,9 @@ class JsonToolWindowPanel(private val project: Project) : JPanel(BorderLayout())
         val panel = JPanel(BorderLayout(0, 6))
         panel.border = BorderFactory.createTitledBorder("结果")
 
-        val header = JPanel(BorderLayout())
+        val header = JPanel(BorderLayout(0, 4))
         header.border = JBUI.Borders.empty(4, 6)
-        header.add(JBLabel("输出结果会自动尝试刷新树形结构"), BorderLayout.WEST)
+        header.add(JBLabel("JSON 输出可自动刷新结构"), BorderLayout.NORTH)
 
         val actions = JPanel(FlowLayout(FlowLayout.RIGHT, 6, 0))
         actions.add(
@@ -461,7 +482,7 @@ class JsonToolWindowPanel(private val project: Project) : JPanel(BorderLayout())
                 }
             }
         )
-        header.add(actions, BorderLayout.EAST)
+        header.add(actions, BorderLayout.SOUTH)
 
         resultTabs = JBTabbedPane()
         resultTabs.addTab("输出", createEditorPanel("转换结果", outputArea))
