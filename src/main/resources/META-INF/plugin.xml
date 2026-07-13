@@ -12,30 +12,28 @@
 
     <!-- Description of the plugin displayed on the Plugin Page and IDE Plugin Manager.
          Guidelines: https://plugins.jetbrains.com/docs/marketplace/plugin-overview-page.html#plugin-description -->
-    <description><![CDATA[
-    <h1>JSON Utilities - 强大的 JSON 处理工具</h1>
-    <p>一个功能强大的 IntelliJ IDEA 插件，专门用于处理混乱、转义或格式错误的 JSON 字符串。</p>
-    
-    <h2>主要功能：</h2>
+    <description><![CDATA[JSON Utilities is an IntelliJ IDEA plugin for formatting, cleaning, decoding, converting, and exploring JSON and related text formats during daily development.
+    <p><b>English:</b> JSON Utilities helps developers format messy JSON, repair common syntax issues, decode escaped content, convert between JSON, YAML, Properties, Java, JWT, and SQL, and inspect structures in a tree view.</p>
+    <p><b>中文：</b> JSON Utilities 是一个面向 IntelliJ IDEA 的 JSON 处理插件，支持格式化、清理修复、解码转义、格式互转、Java/JWT/SQL 辅助处理，以及树形结构查看。</p>
+
+    <h2>Key Features / 主要功能</h2>
     <ul>
-      <li><b>智能格式化：</b>自动美化和格式化 JSON，支持自定义缩进</li>
-      <li><b>JSON 清理：</b>自动修复常见的 JSON 错误（单引号、尾部逗号、注释等）</li>
-      <li><b>转义处理：</b>轻松处理多层嵌套的转义 JSON 字符串</li>
-      <li><b>编码支持：</b>自动识别并解码 URL 编码和 Base64 编码的 JSON</li>
-      <li><b>格式转换：</b>JSON ⇌ YAML、JSON ⇌ Properties 互转</li>
-      <li><b>代码生成：</b>JSON 转 Java 实体类</li>
-      <li><b>JSONPath 查询：</b>快速定位和提取 JSON 数据</li>
-      <li><b>JWT 支持：</b>JWT 解码、生成和验证</li>
-      <li><b>SQL 转换：</b>JSON ⇌ SQL INSERT、CREATE TABLE 互转</li>
-      <li><b>树形视图：</b>直观的树形结构展示 JSON 内容</li>
-      <li><b>多种操作方式：</b>编辑器右键菜单、工具窗口、智能提示</li>
+      <li><b>Formatting / 格式化：</b> beautify and compact JSON with configurable indentation</li>
+      <li><b>Cleaning / 清理修复：</b> repair single quotes, trailing commas, comments, BOM, and wrapped payloads</li>
+      <li><b>Decode &amp; Escape / 解码与转义：</b> handle escaped JSON, URL-encoded data, and Base64 payloads</li>
+      <li><b>Conversions / 格式转换：</b> JSON ⇌ YAML, JSON ⇌ Properties, JSON ⇌ SQL</li>
+      <li><b>Code Generation / 代码生成：</b> generate Java entity classes from JSON</li>
+      <li><b>JSONPath / 查询：</b> query and extract data with JSONPath expressions</li>
+      <li><b>JWT / 令牌处理：</b> decode, generate, and verify JWT tokens</li>
+      <li><b>Tree View / 树形视图：</b> inspect JSON structures with expand and collapse support</li>
+      <li><b>Multiple Entry Points / 多入口：</b> editor popup menu, console popup menu, tool window, and intention actions</li>
     </ul>
-    
-    <h2>使用方法：</h2>
+
+    <h2>Usage / 使用方式</h2>
     <ul>
-      <li>选中 JSON 文本，右键选择"JSON Utilities"相关操作</li>
-      <li>使用工具窗口进行批量 JSON 处理和可视化</li>
-      <li>智能提示会在合适的时候自动出现</li>
+      <li>Select content in the editor and run actions from the <b>JSON Utilities</b> popup menu</li>
+      <li>Open the <b>JSON Utilities</b> tool window for conversion, validation, and structure inspection</li>
+      <li>Use intention actions when editing JSON-like text in supported contexts</li>
     </ul>
   ]]></description>
 
@@ -49,7 +47,7 @@
         <!-- Tool Window -->
         <toolWindow id="JSON Utilities" 
                     secondary="true" 
-                    icon="AllIcons.FileTypes.Json" 
+                    icon="/icons/toolWindowIcon.svg"
                     anchor="right"
                     factoryClass="thoven.achievement.net.jsonutil.toolwindow.JsonToolWindowFactory"/>
 
@@ -75,6 +73,22 @@
         <group id="JsonUtilsGroup" text="JSON Utilities" description="JSON 处理工具" popup="true">
             <add-to-group group-id="EditorPopupMenu" anchor="last"/>
             <add-to-group group-id="ConsoleEditorPopupMenu" anchor="last"/>
+
+            <action id="JsonUtils.OpenEndpointWorkbench"
+                    class="thoven.achievement.net.jsonutil.action.OpenEndpointWorkbenchAction"
+                    text="在 API Workbench 中打开"
+                    description="在 API Workbench 中打开当前 HTTP Client 请求"
+                    icon="AllIcons.Actions.Preview">
+            </action>
+
+            <action id="JsonUtils.ImportEndpointResponse"
+                    class="thoven.achievement.net.jsonutil.action.ImportEndpointResponseAction"
+                    text="导入响应到 API Workbench"
+                    description="将选中的响应内容导入当前 API 端点"
+                    icon="AllIcons.Actions.Download">
+            </action>
+
+            <separator/>
             
             <action id="JsonUtils.Format" 
                     class="thoven.achievement.net.jsonutil.action.FormatJsonAction"
