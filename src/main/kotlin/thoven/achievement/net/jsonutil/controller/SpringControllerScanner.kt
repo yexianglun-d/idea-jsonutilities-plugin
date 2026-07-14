@@ -28,12 +28,14 @@ import thoven.achievement.net.jsonutil.endpoint.RequestParameterLocation
 object SpringControllerScanner {
 
     fun scan(project: Project): List<SpringControllerDescriptor> {
-        val scope = GlobalSearchScope.projectScope(project)
+        val projectScope = GlobalSearchScope.projectScope(project)
+        val classpathScope = GlobalSearchScope.allScope(project)
         val facade = JavaPsiFacade.getInstance(project)
         val classes = CONTROLLER_ANNOTATIONS
             .flatMap { annotationName ->
-                val annotationClass = facade.findClass(annotationName, scope) ?: return@flatMap emptyList()
-                AnnotatedElementsSearch.searchPsiClasses(annotationClass, scope).findAll()
+                // Spring annotations live in Maven/Gradle libraries, while candidates must stay in project sources.
+                val annotationClass = facade.findClass(annotationName, classpathScope) ?: return@flatMap emptyList()
+                AnnotatedElementsSearch.searchPsiClasses(annotationClass, projectScope).findAll()
             }
             .distinctBy { it.qualifiedName to it.containingFile?.virtualFile?.path }
             .filter { isProductionSource(project, it) }

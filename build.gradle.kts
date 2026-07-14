@@ -5,7 +5,7 @@ plugins {
 }
 
 group = "com.tiezhuzhao.jsonutil"
-version = "1.0.6"
+version = "1.0.7"
 
 repositories {
     mavenCentral()
@@ -48,15 +48,10 @@ intellijPlatform {
         }
 
         changeNotes = """
-      <h3>1.0.6</h3>
+      <h3>1.0.7</h3>
       <ul>
-        <li><b>Spring Controller Collections:</b> scan production Java sources and add an entire Controller as a source-linked request collection.</li>
-        <li><b>Editable Request Drafts:</b> edit Method, URL, Path/Query parameters, Headers, and JSON Body before sending.</li>
-        <li><b>DTO Samples:</b> generate request JSON for records, enums, collections, maps, nested DTOs, and Jackson field annotations.</li>
-        <li><b>Source-Safe History:</b> reload the latest Controller PSI, Base URL, and Header templates before resending.</li>
-        <li><b>Controller 集合：</b>扫描生产 Java 源码，将整个 Spring Controller 加入源码关联请求集合。</li>
-        <li><b>轻量请求编辑器：</b>发送前可编辑 Method、URL、Path/Query 参数、Header 和 JSON Body。</li>
-        <li><b>安全工作区：</b>不持久化请求草稿或响应，敏感 Header 明文会被拒绝保存。</li>
+        <li><b>Controller discovery fix:</b> resolve Spring annotations from Maven/Gradle library dependencies while keeping Controller candidates restricted to production project sources.</li>
+        <li><b>Controller 识别修复：</b>从 Maven/Gradle 依赖中解析 Spring 注解，同时继续只扫描项目生产源码中的 Controller。</li>
       </ul>
     """.trimIndent()
     }
