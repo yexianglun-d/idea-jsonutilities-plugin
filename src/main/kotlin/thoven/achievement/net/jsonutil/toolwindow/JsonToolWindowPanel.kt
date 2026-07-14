@@ -21,6 +21,7 @@ import thoven.achievement.net.jsonutil.endpoint.EndpointContextService
 import thoven.achievement.net.jsonutil.endpoint.EndpointContextFormatter
 import thoven.achievement.net.jsonutil.endpoint.EndpointPayloadSnapshot
 import thoven.achievement.net.jsonutil.endpoint.EndpointRequestWorkflow
+import thoven.achievement.net.jsonutil.endpoint.EndpointSourceKind
 import thoven.achievement.net.jsonutil.endpoint.EndpointWriteBack
 import thoven.achievement.net.jsonutil.endpoint.ExecutedHttpResponse
 import thoven.achievement.net.jsonutil.endpoint.HttpEndpointSnapshot
@@ -29,7 +30,8 @@ import thoven.achievement.net.jsonutil.endpoint.HttpEnvironmentService
 import thoven.achievement.net.jsonutil.endpoint.HttpRequestExecutor
 import thoven.achievement.net.jsonutil.endpoint.PayloadKind
 import thoven.achievement.net.jsonutil.endpoint.RecentRequestEntry
-import thoven.achievement.net.jsonutil.endpoint.RecentRequestLoader
+import thoven.achievement.net.jsonutil.endpoint.RecentRequestReloadService
+import thoven.achievement.net.jsonutil.endpoint.RequestDraft
 import thoven.achievement.net.jsonutil.endpoint.RequestHistoryService
 import thoven.achievement.net.jsonutil.service.FormatConverter
 import thoven.achievement.net.jsonutil.service.JsonCleaner
@@ -42,6 +44,8 @@ import thoven.achievement.net.jsonutil.service.SqlConverter
 import thoven.achievement.net.jsonutil.settings.JsonUtilsSettings
 import thoven.achievement.net.jsonutil.ui.JsonResultDiffDialog
 import thoven.achievement.net.jsonutil.ui.JsonTreeViewer
+import thoven.achievement.net.jsonutil.ui.ControllerCollectionPanel
+import thoven.achievement.net.jsonutil.ui.HttpRequestEditorPanel
 import java.awt.BorderLayout
 import java.awt.CardLayout
 import java.awt.Dimension
@@ -81,6 +85,7 @@ class JsonToolWindowPanel(private val project: Project) : JPanel(BorderLayout())
     private val inputArea = JBTextArea()
     private val outputArea = JBTextArea()
     private val treeViewer = JsonTreeViewer()
+    private val requestEditor = HttpRequestEditorPanel(inputArea)
 
     private val classNameField = JBTextField("JsonEntity")
     private val tableNameField = JBTextField("my_table")
@@ -114,6 +119,7 @@ class JsonToolWindowPanel(private val project: Project) : JPanel(BorderLayout())
     }
     private val payloadTabs = JBTabbedPane()
     private val parameterCards = JPanel(CardLayout())
+    private lateinit var controllerCollectionPanel: ControllerCollectionPanel
     private var currentOperation = WorkbenchOperation.BASIC
     private var currentContext: EndpointContext? = null
     private var resultSourceText = ""
@@ -125,6 +131,7 @@ class JsonToolWindowPanel(private val project: Project) : JPanel(BorderLayout())
     private var currentEnvironmentSourcePath: String? = null
     private var pendingEnvironmentName: String? = null
     private var hasPendingEnvironment = false
+    private var preferEndpointDraftOnce = false
     private lateinit var resultTabs: JBTabbedPane
 
     init {
@@ -166,23 +173,34 @@ class JsonToolWindowPanel(private val project: Project) : JPanel(BorderLayout())
         border = JBUI.Borders.empty(10)
 
         val controlsPanel = JPanel(BorderLayout(0, 10))
-        controlsPanel.add(createParameterPanel(), BorderLayout.NORTH)
+        val sourceAndParameters = JPanel(BorderLayout(0, 8))
+        controllerCollectionPanel = ControllerCollectionPanel(
+            project = project,
+            parentDisposable = this,
+            draftSupplier = requestEditor::currentDraft,
+            onDraftSelected = { draft, endpoint -> loadControllerDraft(draft, endpoint.displayName) },
+            onStatus = { message, isError -> updateStatus(message, isError) }
+        )
+        requestEditor.addChangeListener { controllerCollectionPanel.markCurrentDraftDirty() }
+        sourceAndParameters.add(controllerCollectionPanel, BorderLayout.NORTH)
+        sourceAndParameters.add(createParameterPanel(), BorderLayout.CENTER)
+        controlsPanel.add(sourceAndParameters, BorderLayout.NORTH)
         controlsPanel.add(createOperationPanel(), BorderLayout.CENTER)
 
         val mainSplitPane = JSplitPane(JSplitPane.VERTICAL_SPLIT)
         mainSplitPane.topComponent = createControlsScrollPane(controlsPanel)
         mainSplitPane.bottomComponent = createWorkspacePanel()
-        mainSplitPane.resizeWeight = 0.22
+        mainSplitPane.resizeWeight = 0.34
         mainSplitPane.setContinuousLayout(true)
         mainSplitPane.border = JBUI.Borders.empty()
-        mainSplitPane.topComponent.minimumSize = Dimension(0, JBUI.scale(220))
+        mainSplitPane.topComponent.minimumSize = Dimension(0, JBUI.scale(300))
         mainSplitPane.bottomComponent.minimumSize = Dimension(0, JBUI.scale(260))
 
         installInitialDividerLocation(
             splitPane = mainSplitPane,
-            proportion = 0.22,
-            minPixels = JBUI.scale(200),
-            maxPixels = JBUI.scale(285)
+            proportion = 0.34,
+            minPixels = JBUI.scale(300),
+            maxPixels = JBUI.scale(430)
         )
 
         add(mainSplitPane, BorderLayout.CENTER)
@@ -502,7 +520,7 @@ class JsonToolWindowPanel(private val project: Project) : JPanel(BorderLayout())
         header.add(titleRow, BorderLayout.NORTH)
         header.add(payloadTabs, BorderLayout.CENTER)
         panel.add(header, BorderLayout.NORTH)
-        panel.add(JBScrollPane(inputArea), BorderLayout.CENTER)
+        panel.add(requestEditor, BorderLayout.CENTER)
         return panel
     }
 
@@ -962,13 +980,54 @@ class JsonToolWindowPanel(private val project: Project) : JPanel(BorderLayout())
         )
     }
 
+    private fun loadControllerDraft(draft: RequestDraft, displayName: String) {
+        val previousEnvironment = selectedEnvironmentName()
+        requestEditor.loadDraft(draft)
+        val endpoint = draft.toEndpoint().getOrNull()
+        currentContext = endpoint?.let {
+            EndpointContext(
+                endpoint = it,
+                response = null,
+                activePayload = PayloadKind.REQUEST
+            )
+        }
+        endpointSummaryLabel.text = displayName
+        endpointSummaryLabel.toolTipText = draft.source?.controllerClassName
+        payloadTabs.isVisible = true
+        payloadTabs.setEnabledAt(1, false)
+        renderingContext = true
+        try {
+            payloadTabs.selectedIndex = 0
+        } finally {
+            renderingContext = false
+        }
+        refreshEnvironmentOptionsForSourcePath(
+            draft.source?.sourceFilePath,
+            previousEnvironment
+        )
+        copyEndpointButton.isVisible = endpoint != null
+        copyEndpointButton.isEnabled = endpoint != null
+        updateRequestActions()
+        outputArea.text = ""
+        generatedSchemaText = ""
+        resultSourceText = draft.body.orEmpty()
+        treeViewer.clear()
+        resultTabs.selectedIndex = 0
+    }
+
     private fun executeCurrentRequest() {
         val context = currentContext
-        val endpoint = context?.endpoint
-        if (endpoint == null) {
-            updateStatus("请先从 .http 或 .rest 文件打开一个请求", isError = true)
+        val draft = requestEditor.currentDraft()
+        if (!requestEditor.isRequestMode() || draft == null) {
+            updateStatus("请先从 .http/.rest 文件或项目接口加载一个请求", isError = true)
             return
         }
+        val endpointResult = draft.toEndpoint()
+        if (endpointResult.isFailure) {
+            showError("请求参数不完整", endpointResult.exceptionOrNull()?.message)
+            return
+        }
+        val endpoint = endpointResult.getOrThrow()
         if (requestInFlight) {
             return
         }
@@ -979,16 +1038,11 @@ class JsonToolWindowPanel(private val project: Project) : JPanel(BorderLayout())
             return
         }
         val environmentName = selectedEnvironmentName()
-        val visibleBodyText = if (context.activePayload == PayloadKind.REQUEST) {
-            inputArea.text
-        } else {
-            null
-        }
         val preparation = EndpointRequestWorkflow.prepare(
             projectRoot = projectRoot,
             endpoint = endpoint,
             environmentName = environmentName,
-            visibleBodyText = visibleBodyText
+            visibleBodyText = draft.body
         )
         if (preparation.isFailure) {
             showError("请求发送失败", preparation.exceptionOrNull()?.message)
@@ -997,6 +1051,15 @@ class JsonToolWindowPanel(private val project: Project) : JPanel(BorderLayout())
         val prepared = preparation.getOrThrow()
         currentEnvironmentCatalog = prepared.catalog
         updateEnvironmentOptions(prepared.catalog, environmentName)
+
+        EndpointContextService.getInstance(project).setContext(
+            EndpointContext(
+                endpoint = endpoint,
+                response = null,
+                activePayload = PayloadKind.REQUEST,
+                writeTargets = context?.writeTargets.orEmpty()
+            )
+        )
 
         requestInFlight = true
         updateRequestActions()
@@ -1064,9 +1127,10 @@ class JsonToolWindowPanel(private val project: Project) : JPanel(BorderLayout())
 
     private fun updateRequestActions() {
         val context = currentContext
-        val hasEndpoint = context?.endpoint != null
+        val hasEndpoint = context?.endpoint != null ||
+            (requestEditor.isRequestMode() && controllerCollectionPanel.hasActiveEndpoint())
         val hasResponse = context?.response != null
-        val hasEnvironmentSource = context?.endpoint?.sourceFilePath != null
+        val hasEnvironmentSource = requestEditor.currentDraft()?.source?.sourceFilePath != null
         val hasHistory = RequestHistoryService.getInstance(project).recent().isNotEmpty()
         sendRequestButton.isVisible = hasEndpoint
         sendRequestButton.isEnabled = hasEndpoint && !requestInFlight
@@ -1089,7 +1153,13 @@ class JsonToolWindowPanel(private val project: Project) : JPanel(BorderLayout())
         endpoint: HttpEndpointSnapshot?,
         preferredEnvironment: String?
     ): String? {
-        val sourcePath = endpoint?.sourceFilePath
+        return refreshEnvironmentOptionsForSourcePath(endpoint?.sourceFilePath, preferredEnvironment)
+    }
+
+    private fun refreshEnvironmentOptionsForSourcePath(
+        sourcePath: String?,
+        preferredEnvironment: String?
+    ): String? {
         val projectRoot = projectRootPath()
         if (sourcePath == null || projectRoot == null) {
             currentEnvironmentCatalog = HttpEnvironmentCatalog.empty()
@@ -1160,7 +1230,7 @@ class JsonToolWindowPanel(private val project: Project) : JPanel(BorderLayout())
             updateStatus("当前项目缺少根目录，无法加载历史请求", isError = true)
             return
         }
-        val loaded = RecentRequestLoader.load(projectRoot, entry)
+        val loaded = RecentRequestReloadService.load(project, projectRoot, entry)
         if (loaded.isFailure) {
             showError("历史请求加载失败", loaded.exceptionOrNull()?.message)
             return
@@ -1168,6 +1238,7 @@ class JsonToolWindowPanel(private val project: Project) : JPanel(BorderLayout())
 
         pendingEnvironmentName = entry.environmentName
         hasPendingEnvironment = true
+        preferEndpointDraftOnce = true
         EndpointContextService.getInstance(project).setContext(
             EndpointContext(
                 endpoint = loaded.getOrThrow(),
@@ -1186,11 +1257,18 @@ class JsonToolWindowPanel(private val project: Project) : JPanel(BorderLayout())
     }
 
     private fun historyEntryLabel(entry: RecentRequestEntry): String {
-        val fileName = runCatching { Path.of(entry.sourceFilePath).fileName.toString() }
-            .getOrDefault("未知文件")
+        val source = if (entry.sourceKind == EndpointSourceKind.SPRING_CONTROLLER.name) {
+            val className = entry.controllerClassName?.substringAfterLast('.') ?: "未知 Controller"
+            val methodName = entry.controllerMethodKey?.substringBefore('(') ?: "未知方法"
+            "$className.$methodName · ${entry.controllerMappingKey.orEmpty()}"
+        } else {
+            val fileName = runCatching { Path.of(entry.sourceFilePath).fileName.toString() }
+                .getOrDefault("未知文件")
+            "$fileName @${entry.requestStartOffset}"
+        }
         val environment = entry.environmentName ?: NO_ENVIRONMENT
         val time = HISTORY_TIME_FORMATTER.format(Instant.ofEpochMilli(entry.executedAtEpochMillis))
-        return "$fileName @${entry.requestStartOffset} · $environment · " +
+        return "$source · $environment · " +
             "HTTP ${entry.statusCode} · ${entry.durationMillis} ms · $time"
     }
 
@@ -1255,8 +1333,10 @@ class JsonToolWindowPanel(private val project: Project) : JPanel(BorderLayout())
             copyEndpointButton.isEnabled = false
             copyEndpointButton.isVisible = false
             payloadTabs.isVisible = false
+            payloadTabs.setEnabledAt(1, false)
             pendingEnvironmentName = null
             hasPendingEnvironment = false
+            requestEditor.showRawText(inputArea.text)
             refreshEnvironmentOptions(null, null)
             updateRequestActions()
             return
@@ -1282,6 +1362,7 @@ class JsonToolWindowPanel(private val project: Project) : JPanel(BorderLayout())
             updateRequestActions()
 
             payloadTabs.isVisible = endpoint != null
+            payloadTabs.setEnabledAt(1, context.response != null)
             if (endpoint != null) {
                 val selectedIndex = when (context.activePayload) {
                     PayloadKind.REQUEST -> 0
@@ -1294,11 +1375,22 @@ class JsonToolWindowPanel(private val project: Project) : JPanel(BorderLayout())
             }
 
             val text = when (context.activePayload) {
-                PayloadKind.REQUEST -> context.endpoint?.request?.body?.text.orEmpty()
+                PayloadKind.REQUEST -> {
+                    val endpointDraft = context.endpoint?.let(RequestDraft::fromEndpoint)
+                    val controllerDraft = endpointDraft
+                        ?.takeUnless { preferEndpointDraftOnce }
+                        ?.takeIf(controllerCollectionPanel::isControllerSource)
+                        ?.let { controllerCollectionPanel.restoreActiveDraft() }
+                    val draft = controllerDraft ?: endpointDraft
+                    if (draft != null) {
+                        requestEditor.loadDraft(draft)
+                    }
+                    preferEndpointDraftOnce = false
+                    draft?.body.orEmpty()
+                }
                 PayloadKind.RESPONSE,
-                PayloadKind.STANDALONE -> context.response?.text.orEmpty()
+                PayloadKind.STANDALONE -> context.response?.text.orEmpty().also(requestEditor::showRawText)
             }
-            inputArea.text = text
             outputArea.text = ""
             generatedSchemaText = ""
             resultSourceText = text

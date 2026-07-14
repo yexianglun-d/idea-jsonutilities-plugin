@@ -77,6 +77,22 @@ class ControllerWorkspaceServiceTest {
         assertEquals(4, service.defaultHeaders().size)
     }
 
+    @Test
+    fun `loading legacy workspace state drops literal sensitive values`() {
+        val service = ControllerWorkspaceService()
+
+        service.loadState(
+            ControllerWorkspaceService.State(
+                defaultHeaders = mutableListOf(
+                    HeaderTemplateState("Authorization", "Bearer legacy-secret"),
+                    HeaderTemplateState("X-Tenant", "demo")
+                )
+            )
+        )
+
+        assertEquals(listOf("X-Tenant"), service.defaultHeaders().map { it.name })
+    }
+
     private fun reference(module: String, className: String): ControllerCollectionRef {
         return ControllerCollectionRef(
             moduleName = module,

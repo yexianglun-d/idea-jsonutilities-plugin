@@ -16,6 +16,7 @@ data class RecentRequestEntry(
     var controllerClassName: String? = null,
     var controllerMethodKey: String? = null,
     var controllerMappingKey: String? = null,
+    var requestMethod: String? = null,
     var environmentName: String? = null,
     var statusCode: Int = 0,
     var durationMillis: Long = 0,

@@ -52,7 +52,11 @@ class ControllerWorkspaceService : PersistentStateComponent<ControllerWorkspaceS
         }
         currentState = State(
             baseUrl = state.baseUrl.trim().ifBlank { DEFAULT_BASE_URL },
-            defaultHeaders = state.defaultHeaders.mapTo(mutableListOf()) { it.copy() },
+            defaultHeaders = state.defaultHeaders.filter { header ->
+                runCatching {
+                    validateHeader(RequestHeaderDraft(header.name, header.value, header.enabled))
+                }.isSuccess
+            }.mapTo(mutableListOf()) { it.copy() },
             controllers = uniqueControllers.values.toMutableList()
         )
     }

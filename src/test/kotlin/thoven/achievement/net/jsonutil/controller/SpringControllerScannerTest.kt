@@ -5,7 +5,12 @@ import com.intellij.openapi.application.ReadAction
 import com.intellij.testFramework.fixtures.LightJavaCodeInsightFixtureTestCase5
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import thoven.achievement.net.jsonutil.endpoint.EndpointSourceKind
+import thoven.achievement.net.jsonutil.endpoint.RecentRequestEntry
+import thoven.achievement.net.jsonutil.endpoint.RecentRequestReloadService
+import thoven.achievement.net.jsonutil.endpoint.RequestHeaderDraft
 import thoven.achievement.net.jsonutil.endpoint.RequestParameterLocation
+import java.nio.file.Path
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
@@ -237,6 +242,54 @@ class SpringControllerScannerTest : LightJavaCodeInsightFixtureTestCase5() {
         assertEquals("string", body["display_name"].asString)
         assertTrue(body["child"].asJsonObject["levelTwo"].asJsonObject["levelThree"].isJsonNull)
         assertTrue(endpoint.requestTemplate.warnings.any { it.contains("超过 3 层") })
+    }
+
+    @Test
+    fun testControllerHistoryReloadUsesLatestWorkspaceSettingsAndRejectsChangedMapping() {
+        fixture.addClass(
+            """
+            package com.example;
+            import org.springframework.web.bind.annotation.*;
+
+            @RestController
+            @RequestMapping("/api")
+            public class HistoryController {
+                @GetMapping("/users")
+                public String list() { return "ok"; }
+            }
+            """.trimIndent()
+        )
+        val descriptor = readAction {
+            SpringControllerScanner.scan(fixture.project).single().endpoints.single()
+        }
+        val workspace = ControllerWorkspaceService.getInstance(fixture.project)
+        workspace.setBaseUrl("http://localhost:9090")
+        workspace.replaceDefaultHeaders(listOf(RequestHeaderDraft("X-Tenant", "{{tenant}}"))).getOrThrow()
+        val entry = RecentRequestEntry(
+            sourceKind = EndpointSourceKind.SPRING_CONTROLLER.name,
+            sourceFilePath = descriptor.controller.sourceFilePath,
+            moduleName = descriptor.controller.moduleName,
+            controllerClassName = descriptor.controller.classQualifiedName,
+            controllerMethodKey = descriptor.methodKey,
+            controllerMappingKey = descriptor.mappingKey,
+            requestMethod = "GET"
+        )
+
+        val loaded = RecentRequestReloadService.load(
+            fixture.project,
+            Path.of(System.getProperty("java.io.tmpdir")),
+            entry
+        ).getOrThrow()
+
+        assertEquals("http://localhost:9090/api/users", loaded.request.target)
+        assertEquals("{{tenant}}", loaded.request.headers["X-Tenant"])
+        val invalid = RecentRequestReloadService.load(
+            fixture.project,
+            Path.of(System.getProperty("java.io.tmpdir")),
+            entry.copy(controllerMappingKey = "GET /api/removed")
+        )
+        assertTrue(invalid.isFailure)
+        assertTrue(invalid.exceptionOrNull()?.message.orEmpty().contains("已变化"))
     }
 
     private fun addSpringAnnotations() {

@@ -66,6 +66,7 @@ object EndpointRequestWorkflow {
                 controllerClassName = source.controllerClassName,
                 controllerMethodKey = source.controllerMethodKey,
                 controllerMappingKey = source.controllerMappingKey,
+                requestMethod = endpoint.request.method,
                 environmentName = environmentName,
                 statusCode = metadata.statusCode,
                 durationMillis = metadata.durationMillis,
