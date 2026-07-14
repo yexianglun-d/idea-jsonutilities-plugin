@@ -1,7 +1,8 @@
 package thoven.achievement.net.jsonutil.endpoint
 
-import com.intellij.openapi.editor.impl.DocumentImpl
+import com.intellij.openapi.editor.Document
 import com.intellij.openapi.util.TextRange
+import java.lang.reflect.Proxy
 import kotlin.test.Test
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
@@ -11,7 +12,8 @@ class EndpointWriteBackTest {
     @Test
     fun `can write only when source range still matches snapshot`() {
         val source = "POST /users\n\n{\"name\":\"Alice\"}"
-        val document = DocumentImpl(source)
+        var currentText = source
+        val document = testDocument { currentText }
         val bodyStart = source.indexOf("{\"name\"")
         val target = EndpointWriteTarget(
             document = document,
@@ -22,14 +24,14 @@ class EndpointWriteBackTest {
 
         assertTrue(EndpointWriteBack.canWrite(target))
 
-        document.replaceString(bodyStart, source.length, "{\"name\":\"Bob\"}")
+        currentText = source.replace("Alice", "Bob")
 
         assertFalse(EndpointWriteBack.canWrite(target))
     }
 
     @Test
     fun `can write rejects a range outside the document`() {
-        val document = DocumentImpl("{}")
+        val document = testDocument { "{}" }
         val target = EndpointWriteTarget(
             document = document,
             range = TextRange(0, 3),
@@ -38,5 +40,22 @@ class EndpointWriteBackTest {
         )
 
         assertFalse(EndpointWriteBack.canWrite(target))
+    }
+
+    private fun testDocument(textProvider: () -> String): Document {
+        return Proxy.newProxyInstance(
+            Document::class.java.classLoader,
+            arrayOf(Document::class.java)
+        ) { _, method, arguments ->
+            when (method.name) {
+                "getTextLength" -> textProvider().length
+                "getText" -> {
+                    val range = arguments?.singleOrNull() as? TextRange
+                        ?: throw UnsupportedOperationException("测试仅支持按范围读取文档")
+                    textProvider().substring(range.startOffset, range.endOffset)
+                }
+                else -> throw UnsupportedOperationException("测试未实现 Document.${method.name}")
+            }
+        } as Document
     }
 }

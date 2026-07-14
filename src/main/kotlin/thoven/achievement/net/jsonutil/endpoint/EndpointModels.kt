@@ -40,3 +40,10 @@ data class HttpEndpointSnapshot(
     val request: HttpRequestSnapshot,
     val sourceFilePath: String? = null
 )
+
+data class EndpointResponseMetadata(
+    val statusCode: Int,
+    val headers: Map<String, List<String>>,
+    val durationMillis: Long,
+    val receivedAtEpochMillis: Long
+)

@@ -11,6 +11,7 @@ data class EndpointContext(
     val endpoint: HttpEndpointSnapshot?,
     val response: EndpointPayloadSnapshot?,
     val activePayload: PayloadKind,
+    val responseMetadata: EndpointResponseMetadata? = null,
     val writeTargets: Map<PayloadKind, EndpointWriteTarget> = emptyMap()
 ) {
     fun activeWriteTarget(): EndpointWriteTarget? = writeTargets[activePayload]
@@ -37,7 +38,8 @@ internal class EndpointContextState {
 
     fun updateResponse(
         response: EndpointPayloadSnapshot,
-        target: EndpointWriteTarget?
+        target: EndpointWriteTarget?,
+        metadata: EndpointResponseMetadata? = null
     ) {
         val currentContext = context
         val targets = currentContext?.writeTargets.orEmpty().toMutableMap()
@@ -51,6 +53,7 @@ internal class EndpointContextState {
             endpoint = currentContext?.endpoint,
             response = response,
             activePayload = PayloadKind.RESPONSE,
+            responseMetadata = metadata,
             writeTargets = targets
         )
         notifyListeners()
@@ -145,9 +148,10 @@ class EndpointContextService {
 
     fun updateResponse(
         response: EndpointPayloadSnapshot,
-        target: EndpointWriteTarget?
+        target: EndpointWriteTarget?,
+        metadata: EndpointResponseMetadata? = null
     ) {
-        state.updateResponse(response, target)
+        state.updateResponse(response, target, metadata)
     }
 
     fun selectPayload(kind: PayloadKind) {

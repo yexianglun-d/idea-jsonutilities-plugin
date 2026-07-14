@@ -4,7 +4,7 @@
 
 **Goal:** 将 JSON Utilities 从独立文本工具升级为面向 IDEA HTTP Client `.http` 端点的 API Workbench，同时保留无端点上下文时的独立处理模式。
 
-**Architecture:** 先用纯 Kotlin 解析器把当前 `.http` 请求转换为 `HttpEndpointSnapshot`，再由项目级 `EndpointContextService` 保存当前请求/响应上下文并通知工具窗口。`JsonToolWindowPanel` 只负责上下文展示、操作编排和结果出口，继续复用现有 JSON、JWT、Java、SQL、YAML、Properties 服务；OpenAPI、Spring Controller 和主动发请求不进入本次实现。
+**Architecture:** 先用纯 Kotlin 解析器把当前 `.http` 请求转换为 `HttpEndpointSnapshot`，再由项目级 `EndpointContextService` 保存当前请求/响应上下文并通知工具窗口。请求执行复用 JDK 21 `HttpClient` 并在后台任务中完成，`JsonToolWindowPanel` 只负责上下文展示、操作编排和结果出口；OpenAPI、Spring Controller 和完整 Postman Collection 管理不进入本次实现。
 
 **Tech Stack:** Kotlin 2.1.0、IntelliJ Platform Gradle Plugin 2.5.0、IntelliJ Platform APIs、Swing/JB UI、现有 Gson/Jackson/JJWT/JSONPath 服务。
 
@@ -14,12 +14,18 @@
 - 已完成静态验证：端点核心代码、工具窗口/工厂、入口动作的局部 Kotlin 编译，以及 `plugin.xml` XML 语法检查。
 - 未完成环境验证：`./gradlew test buildPlugin`。根目录 Gradle 配置、Wrapper 和 README 等文件由用户主动删除，本轮不恢复，因此完整构建与 IDE smoke test 仍需恢复构建入口后执行。
 
+## Execution Status (2026-07-14)
+
+- 新增当前 `.http` 请求后台发送、响应状态码/响应头/耗时采集和响应正文回填。
+- 保留手动导入响应入口；手动响应不会伪造 HTTP 元数据。
+- 含未解析 `{{变量}}` 的请求会在联网前被拒绝，环境变量替换进入下一阶段。
+
 ## Global Constraints
 
 - 第一版入口是 IntelliJ IDEA HTTP Client `.http` 当前请求。
 - 第一版必须支持普通编辑器选区导入响应，不能依赖读取 HTTP Client 内部响应状态。
-- 第一版不主动重新发送 HTTP 请求，不接入外部 AI，不上传用户数据。
-- 第一版不实现完整 OpenAPI/Swagger 解析、Spring Controller 扫描或 Mock Server。
+- 第一版只发送当前 `.http` 请求，不接入外部 AI，不上传额外用户数据。
+- 第一版不实现完整 Postman Collection、脚本体系、OpenAPI/Swagger 解析、Spring Controller 扫描或 Mock Server。
 - 请求和响应默认只预览，不直接覆盖原文；只有用户明确选择后才替换或写回。
 - 无 HTTP 上下文时，现有独立文本工具保持可用。
 - 不恢复用户主动删除的 `.gitignore`、Gradle Wrapper、构建脚本、README、许可证等根目录文件。

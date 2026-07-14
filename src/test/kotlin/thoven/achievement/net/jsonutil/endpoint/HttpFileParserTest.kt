@@ -25,7 +25,7 @@ class HttpFileParserTest {
         assertEquals("Bearer {{token}}", request.headers["Authorization"])
         assertEquals("{\"name\":\"Alice\"}", request.body?.text)
         assertEquals(source.indexOf("{\"name\""), request.body?.range?.start)
-        assertEquals(source.indexOf("}") + 1, request.body?.range?.end)
+        assertEquals(source.lastIndexOf("}") + 1, request.body?.range?.end)
     }
 
     @Test
@@ -52,7 +52,7 @@ class HttpFileParserTest {
             # request comment
             GET {{host}}/users?sort=id
             X-Trace: trace:with:colons
-            X-Token: {${'$'}{${'$'}random.uuid}}
+            X-Token: {{${'$'}random.uuid}}
         """.trimIndent()
 
         val request = HttpFileParser.parse(source, source.indexOf("users")).getOrThrow().request

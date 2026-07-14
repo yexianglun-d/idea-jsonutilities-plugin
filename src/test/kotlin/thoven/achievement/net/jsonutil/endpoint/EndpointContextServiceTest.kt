@@ -48,10 +48,17 @@ class EndpointContextServiceTest {
         state.setContext(EndpointContext(endpoint, null, PayloadKind.REQUEST))
 
         val response = EndpointPayloadSnapshot(PayloadKind.RESPONSE, "{}", null)
-        state.updateResponse(response, null)
+        val metadata = EndpointResponseMetadata(
+            statusCode = 201,
+            headers = mapOf("Content-Type" to listOf("application/json")),
+            durationMillis = 32,
+            receivedAtEpochMillis = 1_700_000_000_000
+        )
+        state.updateResponse(response, null, metadata)
 
         assertSame(endpoint, state.current()?.endpoint)
         assertSame(response, state.current()?.response)
+        assertSame(metadata, state.current()?.responseMetadata)
         assertEquals(PayloadKind.RESPONSE, state.current()?.activePayload)
     }
 

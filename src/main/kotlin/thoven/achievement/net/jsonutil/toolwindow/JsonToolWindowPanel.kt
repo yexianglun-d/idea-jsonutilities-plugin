@@ -2,7 +2,10 @@ package thoven.achievement.net.jsonutil.toolwindow
 
 import com.intellij.openapi.Disposable
 import com.intellij.openapi.ide.CopyPasteManager
+import com.intellij.openapi.progress.ProgressIndicator
+import com.intellij.openapi.progress.Task
 import com.intellij.openapi.project.Project
+import com.intellij.openapi.ui.Messages
 import com.intellij.openapi.util.TextRange
 import com.intellij.ui.JBColor
 import com.intellij.ui.components.JBLabel
@@ -15,7 +18,10 @@ import thoven.achievement.net.jsonutil.endpoint.EndpointContext
 import thoven.achievement.net.jsonutil.endpoint.EndpointContextListener
 import thoven.achievement.net.jsonutil.endpoint.EndpointContextService
 import thoven.achievement.net.jsonutil.endpoint.EndpointContextFormatter
+import thoven.achievement.net.jsonutil.endpoint.EndpointPayloadSnapshot
 import thoven.achievement.net.jsonutil.endpoint.EndpointWriteBack
+import thoven.achievement.net.jsonutil.endpoint.ExecutedHttpResponse
+import thoven.achievement.net.jsonutil.endpoint.HttpRequestExecutor
 import thoven.achievement.net.jsonutil.endpoint.PayloadKind
 import thoven.achievement.net.jsonutil.service.FormatConverter
 import thoven.achievement.net.jsonutil.service.JsonCleaner
@@ -74,6 +80,14 @@ class JsonToolWindowPanel(private val project: Project) : JPanel(BorderLayout())
         isEnabled = false
         isVisible = false
     }
+    private val sendRequestButton = JButton("发送请求").apply {
+        isEnabled = false
+        isVisible = false
+    }
+    private val responseDetailsButton = JButton("响应详情").apply {
+        isEnabled = false
+        isVisible = false
+    }
     private val payloadTabs = JBTabbedPane()
     private val parameterCards = JPanel(CardLayout())
     private var currentOperation = WorkbenchOperation.BASIC
@@ -81,6 +95,7 @@ class JsonToolWindowPanel(private val project: Project) : JPanel(BorderLayout())
     private var resultSourceText = ""
     private var generatedSchemaText = ""
     private var renderingContext = false
+    private var requestInFlight = false
     private lateinit var resultTabs: JBTabbedPane
 
     init {
@@ -414,6 +429,16 @@ class JsonToolWindowPanel(private val project: Project) : JPanel(BorderLayout())
         val titleRow = JPanel(BorderLayout())
         titleRow.add(endpointSummaryLabel, BorderLayout.WEST)
         val actions = JPanel(FlowLayout(FlowLayout.RIGHT, 6, 0))
+        actions.add(
+            sendRequestButton.apply {
+                addActionListener { executeCurrentRequest() }
+            }
+        )
+        actions.add(
+            responseDetailsButton.apply {
+                addActionListener { showResponseDetails() }
+            }
+        )
         actions.add(
             copyEndpointButton.apply {
                 addActionListener { copyEndpointDetails() }
@@ -879,6 +904,106 @@ class JsonToolWindowPanel(private val project: Project) : JPanel(BorderLayout())
         showSuccess("已复制端点详情")
     }
 
+    private fun showResponseDetails() {
+        val context = currentContext
+        if (context == null || context.response == null) {
+            updateStatus("当前没有可查看的响应", isError = true)
+            return
+        }
+
+        Messages.showInfoMessage(
+            project,
+            EndpointContextFormatter.responseDetails(context),
+            "HTTP 响应详情"
+        )
+    }
+
+    private fun executeCurrentRequest() {
+        val context = currentContext
+        val endpoint = context?.endpoint
+        if (endpoint == null) {
+            updateStatus("请先从 .http 或 .rest 文件打开一个请求", isError = true)
+            return
+        }
+        if (requestInFlight) {
+            return
+        }
+
+        val visibleBody = if (context.activePayload == PayloadKind.REQUEST) {
+            endpoint.request.body?.copy(text = inputArea.text)
+        } else {
+            endpoint.request.body
+        }
+        val executionEndpoint = endpoint.copy(
+            request = endpoint.request.copy(body = visibleBody)
+        )
+        requestInFlight = true
+        updateRequestActions()
+        updateStatus("正在发送 ${endpoint.request.method} ${endpoint.request.target}", isError = false)
+
+        object : Task.Backgroundable(project, "发送 HTTP 请求", false) {
+            private var executionResult: Result<ExecutedHttpResponse>? = null
+
+            override fun run(indicator: ProgressIndicator) {
+                indicator.text = "${executionEndpoint.request.method} ${executionEndpoint.request.target}"
+                executionResult = HttpRequestExecutor.execute(executionEndpoint.request)
+            }
+
+            override fun onSuccess() {
+                finishRequestExecution()
+                if (project.isDisposed) {
+                    return
+                }
+
+                val activeEndpoint = currentContext?.endpoint
+                if (activeEndpoint != endpoint) {
+                    updateStatus("请求已完成，但当前端点已切换，响应未载入", isError = true)
+                    return
+                }
+
+                val result = executionResult
+                if (result == null || result.isFailure) {
+                    showError("请求发送失败", result?.exceptionOrNull()?.message)
+                    return
+                }
+
+                val executed = result.getOrThrow()
+                EndpointContextService.getInstance(project).updateResponse(
+                    response = EndpointPayloadSnapshot(
+                        kind = PayloadKind.RESPONSE,
+                        text = executed.body,
+                        range = null
+                    ),
+                    target = null,
+                    metadata = executed.metadata
+                )
+            }
+
+            override fun onThrowable(error: Throwable) {
+                finishRequestExecution()
+                if (!project.isDisposed) {
+                    showError("请求发送失败", error.message)
+                }
+            }
+        }.queue()
+    }
+
+    private fun finishRequestExecution() {
+        requestInFlight = false
+        updateRequestActions()
+    }
+
+    private fun updateRequestActions() {
+        val context = currentContext
+        val hasEndpoint = context?.endpoint != null
+        val hasResponse = context?.response != null
+        sendRequestButton.isVisible = hasEndpoint
+        sendRequestButton.isEnabled = hasEndpoint && !requestInFlight
+        sendRequestButton.text = if (requestInFlight) "发送中..." else "发送请求"
+        responseDetailsButton.isVisible = hasResponse
+        responseDetailsButton.isEnabled = hasResponse
+    }
+
     private fun previewOutput() {
         val output = outputArea.text
         if (output.isBlank()) {
@@ -937,6 +1062,7 @@ class JsonToolWindowPanel(private val project: Project) : JPanel(BorderLayout())
             copyEndpointButton.isEnabled = false
             copyEndpointButton.isVisible = false
             payloadTabs.isVisible = false
+            updateRequestActions()
             return
         }
 
@@ -947,6 +1073,7 @@ class JsonToolWindowPanel(private val project: Project) : JPanel(BorderLayout())
             endpointSummaryLabel.toolTipText = EndpointContextFormatter.format(context)
             copyEndpointButton.isEnabled = true
             copyEndpointButton.isVisible = true
+            updateRequestActions()
 
             payloadTabs.isVisible = endpoint != null
             if (endpoint != null) {
@@ -971,7 +1098,15 @@ class JsonToolWindowPanel(private val project: Project) : JPanel(BorderLayout())
             resultSourceText = text
             treeViewer.clear()
             resultTabs.selectedIndex = 0
-            showSuccess(if (endpoint == null) "已加载独立文本" else "已加载当前接口端点")
+            showSuccess(
+                when {
+                    context.responseMetadata != null -> {
+                        "请求完成：HTTP ${context.responseMetadata.statusCode}，耗时 ${context.responseMetadata.durationMillis} ms"
+                    }
+                    endpoint == null -> "已加载独立文本"
+                    else -> "已加载当前接口端点"
+                }
+            )
         } finally {
             renderingContext = false
         }
