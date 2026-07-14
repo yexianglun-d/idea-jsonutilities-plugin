@@ -21,7 +21,7 @@ object EndpointRequestWorkflow {
         visibleBodyText: String?
     ): Result<PreparedEndpointRequest> {
         return runCatching {
-            val sourceFile = endpoint.sourceFilePath
+            val sourceFile = (endpoint.source?.sourceFilePath ?: endpoint.sourceFilePath)
                 ?.let(Path::of)
                 ?: throw IllegalArgumentException("当前请求缺少源文件，无法读取环境配置")
             val catalog = HttpEnvironmentService.load(projectRoot, sourceFile).getOrThrow()
@@ -45,11 +45,10 @@ object EndpointRequestWorkflow {
         metadata: EndpointResponseMetadata
     ): Result<RecentRequestEntry> {
         return runCatching {
-            val sourcePath = endpoint.sourceFilePath
-                ?.let(Path::of)
-                ?.toAbsolutePath()
-                ?.normalize()
-                ?: throw IllegalArgumentException("当前请求缺少源文件，无法记录历史")
+            val source = endpoint.source ?: endpoint.sourceFilePath?.let {
+                EndpointSourceSnapshot.httpFile(it, endpoint.request.requestRange.start)
+            } ?: throw IllegalArgumentException("当前请求缺少源文件，无法记录历史")
+            val sourcePath = Path.of(source.sourceFilePath).toAbsolutePath().normalize()
             require(Files.isRegularFile(sourcePath)) {
                 "当前请求文件不存在: ${sourcePath.fileName}"
             }
@@ -60,8 +59,13 @@ object EndpointRequestWorkflow {
             }
 
             RecentRequestEntry(
+                sourceKind = source.kind.name,
                 sourceFilePath = realSourcePath.toString(),
-                requestStartOffset = endpoint.request.requestRange.start,
+                requestStartOffset = source.requestStartOffset,
+                moduleName = source.moduleName,
+                controllerClassName = source.controllerClassName,
+                controllerMethodKey = source.controllerMethodKey,
+                controllerMappingKey = source.controllerMappingKey,
                 environmentName = environmentName,
                 statusCode = metadata.statusCode,
                 durationMillis = metadata.durationMillis,

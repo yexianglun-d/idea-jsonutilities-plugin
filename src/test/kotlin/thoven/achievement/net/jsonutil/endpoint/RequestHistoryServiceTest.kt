@@ -47,6 +47,36 @@ class RequestHistoryServiceTest {
     }
 
     @Test
+    fun `controller duplicate key uses source identity and environment`() {
+        val service = RequestHistoryService()
+        val controllerEntry = RecentRequestEntry(
+            sourceKind = EndpointSourceKind.SPRING_CONTROLLER.name,
+            sourceFilePath = "/project/UserController.java",
+            moduleName = "app",
+            controllerClassName = "com.example.UserController",
+            controllerMethodKey = "find(java.lang.String)",
+            controllerMappingKey = "GET /users/{id}",
+            environmentName = "dev",
+            statusCode = 200
+        )
+
+        service.record(controllerEntry)
+        service.record(controllerEntry.copy(sourceFilePath = "/project/moved/UserController.java", statusCode = 204))
+        service.record(controllerEntry.copy(controllerMappingKey = "GET /members/{id}"))
+
+        assertEquals(2, service.recent().size)
+        assertEquals("GET /members/{id}", service.recent().first().controllerMappingKey)
+        assertEquals(204, service.recent().last().statusCode)
+    }
+
+    @Test
+    fun `legacy entry defaults to http file source`() {
+        val legacy = RecentRequestEntry(sourceFilePath = "/project/users.http")
+
+        assertEquals(EndpointSourceKind.HTTP_FILE.name, legacy.sourceKind)
+    }
+
+    @Test
     fun `clear removes all history`() {
         val service = RequestHistoryService()
         service.record(entry(1))

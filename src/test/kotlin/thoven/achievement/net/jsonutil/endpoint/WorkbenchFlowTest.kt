@@ -103,4 +103,58 @@ class WorkbenchFlowTest {
             projectRoot.toFile().deleteRecursively()
         }
     }
+
+    @Test
+    fun `controller request resolves environment and records typed source identity`() {
+        val projectRoot = Files.createTempDirectory("jsonutils-controller-flow")
+        try {
+            val sourceFile = projectRoot.resolve("src/main/java/com/example/UserController.java")
+            Files.createDirectories(sourceFile.parent)
+            sourceFile.writeText("class UserController {}")
+            projectRoot.resolve("http-client.private.env.json").writeText(
+                """{"dev":{"baseUrl":"http://localhost:8080","token":"private-token"}}"""
+            )
+            val source = EndpointSourceSnapshot(
+                kind = EndpointSourceKind.SPRING_CONTROLLER,
+                sourceFilePath = sourceFile.toRealPath().toString(),
+                moduleName = "app",
+                controllerClassName = "com.example.UserController",
+                controllerMethodKey = "find(java.lang.String)",
+                controllerMappingKey = "GET /users/{id}"
+            )
+            val endpoint = RequestDraft(
+                method = "GET",
+                url = "{{baseUrl}}/users/{id}",
+                parameters = listOf(
+                    RequestParameterDraft(RequestParameterLocation.PATH, "id", "1")
+                ),
+                headers = listOf(RequestHeaderDraft("Authorization", "Bearer {{token}}")),
+                source = source
+            ).toEndpoint().getOrThrow()
+
+            val prepared = EndpointRequestWorkflow.prepare(
+                projectRoot = projectRoot,
+                endpoint = endpoint,
+                environmentName = "dev",
+                visibleBodyText = null
+            ).getOrThrow()
+            val historyEntry = EndpointRequestWorkflow.historyEntry(
+                projectRoot = projectRoot,
+                endpoint = endpoint,
+                environmentName = "dev",
+                metadata = EndpointResponseMetadata(200, emptyMap(), 12, 1_700_000_000_000)
+            ).getOrThrow()
+
+            assertEquals("http://localhost:8080/users/1", prepared.request.target)
+            assertEquals(EndpointSourceKind.SPRING_CONTROLLER.name, historyEntry.sourceKind)
+            assertEquals("app", historyEntry.moduleName)
+            assertEquals("com.example.UserController", historyEntry.controllerClassName)
+            assertEquals("find(java.lang.String)", historyEntry.controllerMethodKey)
+            assertEquals("GET /users/{id}", historyEntry.controllerMappingKey)
+            assertFalse(historyEntry.toString().contains("private-token"))
+            assertFalse(historyEntry.toString().contains("localhost:8080"))
+        } finally {
+            projectRoot.toFile().deleteRecursively()
+        }
+    }
 }

@@ -29,6 +29,17 @@ class HttpFileParserTest {
     }
 
     @Test
+    fun `parse creates typed http file source`() {
+        val sourceFile = "/project/users.http"
+
+        val endpoint = HttpFileParser.parse("GET http://localhost/users", 0, sourceFile).getOrThrow()
+
+        assertEquals(EndpointSourceKind.HTTP_FILE, endpoint.source?.kind)
+        assertEquals(sourceFile, endpoint.source?.sourceFilePath)
+        assertEquals(0, endpoint.source?.requestStartOffset)
+    }
+
+    @Test
     fun `parse selects the request containing the caret after separator`() {
         val source = """
             GET http://localhost:8080/health

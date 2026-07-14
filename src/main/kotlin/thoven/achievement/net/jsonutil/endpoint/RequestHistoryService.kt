@@ -9,8 +9,13 @@ import com.intellij.openapi.components.service
 import com.intellij.openapi.project.Project
 
 data class RecentRequestEntry(
+    var sourceKind: String = EndpointSourceKind.HTTP_FILE.name,
     var sourceFilePath: String = "",
     var requestStartOffset: Int = 0,
+    var moduleName: String? = null,
+    var controllerClassName: String? = null,
+    var controllerMethodKey: String? = null,
+    var controllerMappingKey: String? = null,
     var environmentName: String? = null,
     var statusCode: Int = 0,
     var durationMillis: Long = 0,
@@ -61,9 +66,18 @@ class RequestHistoryService : PersistentStateComponent<RequestHistoryService.Sta
     }
 
     private fun RecentRequestEntry.sameRequestAs(other: RecentRequestEntry): Boolean {
-        return sourceFilePath == other.sourceFilePath &&
-            requestStartOffset == other.requestStartOffset &&
-            environmentName == other.environmentName
+        if (sourceKind != other.sourceKind || environmentName != other.environmentName) {
+            return false
+        }
+        return if (sourceKind == EndpointSourceKind.SPRING_CONTROLLER.name) {
+            moduleName == other.moduleName &&
+                controllerClassName == other.controllerClassName &&
+                controllerMethodKey == other.controllerMethodKey &&
+                controllerMappingKey == other.controllerMappingKey
+        } else {
+            sourceFilePath == other.sourceFilePath &&
+                requestStartOffset == other.requestStartOffset
+        }
     }
 
     companion object {
