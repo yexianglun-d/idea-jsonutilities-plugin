@@ -13,12 +13,14 @@
     <!-- Description of the plugin displayed on the Plugin Page and IDE Plugin Manager.
          Guidelines: https://plugins.jetbrains.com/docs/marketplace/plugin-overview-page.html#plugin-description -->
     <description><![CDATA[JSON Utilities is an IntelliJ IDEA API Workbench for backend developers, combining HTTP Client endpoint context with fast JSON inspection and data transformation.
-    <p><b>English:</b> Open and send the current .http request without leaving the IDE, inspect response status, headers, duration, and body, then run JSON formatting, repair, conversion, Java, JSONPath, JWT, and SQL operations. Preview diffs and safely write results back only after the source snapshot is checked. Standalone text processing remains available when no endpoint context exists.</p>
-    <p><b>中文：</b> JSON Utilities 是面向后端开发者的 IntelliJ IDEA 轻量 API Workbench：可以直接打开并发送当前 .http 请求，查看响应状态码、响应头、耗时和正文，再执行 JSON 格式化、清理修复、YAML/Properties/Java/JSONPath/JWT/SQL 处理。结果支持差异预览和安全写回；没有接口上下文时仍可作为独立文本工具使用。</p>
+    <p><b>English:</b> Open and send the current .http request without leaving the IDE, reuse public/private IntelliJ HTTP Client environments, inspect response status, headers, duration, and body, and reload recent requests from their latest source files. Then run JSON formatting, repair, conversion, Java, JSONPath, JWT, and SQL operations. Sensitive environment values and request/response content are never stored in request history.</p>
+    <p><b>中文：</b> JSON Utilities 是面向后端开发者的 IntelliJ IDEA 轻量 API Workbench：可以直接打开并发送当前 .http 请求，复用 IntelliJ HTTP Client 的 public/private 环境文件，查看响应状态码、响应头、耗时和正文，并从源文件最新内容加载最近请求。历史不会保存环境敏感值、请求正文或响应正文。</p>
 
     <h2>Key Features / 主要功能</h2>
     <ul>
       <li><b>HTTP Execution / 请求执行：</b> send the current HTTP Client request and inspect status, headers, duration, and body locally</li>
+      <li><b>HTTP Environments / 请求环境：</b> reuse http-client.env.json and http-client.private.env.json with private-value precedence</li>
+      <li><b>Recent Requests / 最近请求：</b> keep up to 20 metadata-only entries and reload the latest source before resending</li>
       <li><b>API Workbench / 接口工作台：</b> keep request and response context together in the tool window</li>
       <li><b>Safe Output / 安全结果出口：</b> copy results, preview native IDEA diffs, or write back only when the source has not changed</li>
       <li><b>Formatting / 格式化：</b> beautify and compact JSON with configurable indentation</li>
@@ -36,6 +38,7 @@
     <h2>Usage / 使用方式</h2>
     <ul>
       <li>Select content in the editor and run actions from the <b>JSON Utilities</b> popup menu</li>
+      <li>Open a request in a <b>.http</b> or <b>.rest</b> file, choose an environment, and send it from the tool window</li>
       <li>Open the <b>JSON Utilities</b> tool window for conversion, validation, and structure inspection</li>
       <li>Use intention actions when editing JSON-like text in supported contexts</li>
     </ul>

@@ -6,6 +6,7 @@ import com.intellij.openapi.progress.ProgressIndicator
 import com.intellij.openapi.progress.Task
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.ui.Messages
+import com.intellij.openapi.ui.popup.JBPopupFactory
 import com.intellij.openapi.util.TextRange
 import com.intellij.ui.JBColor
 import com.intellij.ui.components.JBLabel
@@ -19,10 +20,17 @@ import thoven.achievement.net.jsonutil.endpoint.EndpointContextListener
 import thoven.achievement.net.jsonutil.endpoint.EndpointContextService
 import thoven.achievement.net.jsonutil.endpoint.EndpointContextFormatter
 import thoven.achievement.net.jsonutil.endpoint.EndpointPayloadSnapshot
+import thoven.achievement.net.jsonutil.endpoint.EndpointRequestWorkflow
 import thoven.achievement.net.jsonutil.endpoint.EndpointWriteBack
 import thoven.achievement.net.jsonutil.endpoint.ExecutedHttpResponse
+import thoven.achievement.net.jsonutil.endpoint.HttpEndpointSnapshot
+import thoven.achievement.net.jsonutil.endpoint.HttpEnvironmentCatalog
+import thoven.achievement.net.jsonutil.endpoint.HttpEnvironmentService
 import thoven.achievement.net.jsonutil.endpoint.HttpRequestExecutor
 import thoven.achievement.net.jsonutil.endpoint.PayloadKind
+import thoven.achievement.net.jsonutil.endpoint.RecentRequestEntry
+import thoven.achievement.net.jsonutil.endpoint.RecentRequestLoader
+import thoven.achievement.net.jsonutil.endpoint.RequestHistoryService
 import thoven.achievement.net.jsonutil.service.FormatConverter
 import thoven.achievement.net.jsonutil.service.JsonCleaner
 import thoven.achievement.net.jsonutil.service.JsonFormatter
@@ -40,9 +48,14 @@ import java.awt.Dimension
 import java.awt.FlowLayout
 import java.awt.GridLayout
 import java.awt.datatransfer.StringSelection
+import java.nio.file.Path
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import javax.swing.BorderFactory
 import javax.swing.JButton
 import javax.swing.JComponent
+import javax.swing.JComboBox
 import javax.swing.JPanel
 import javax.swing.JSpinner
 import javax.swing.JSplitPane
@@ -88,6 +101,17 @@ class JsonToolWindowPanel(private val project: Project) : JPanel(BorderLayout())
         isEnabled = false
         isVisible = false
     }
+    private val environmentLabel = JBLabel("环境").apply {
+        isVisible = false
+    }
+    private val environmentCombo = JComboBox<String>().apply {
+        isEnabled = false
+        isVisible = false
+    }
+    private val recentRequestsButton = JButton("最近请求").apply {
+        isEnabled = false
+        isVisible = false
+    }
     private val payloadTabs = JBTabbedPane()
     private val parameterCards = JPanel(CardLayout())
     private var currentOperation = WorkbenchOperation.BASIC
@@ -96,6 +120,11 @@ class JsonToolWindowPanel(private val project: Project) : JPanel(BorderLayout())
     private var generatedSchemaText = ""
     private var renderingContext = false
     private var requestInFlight = false
+    private var updatingEnvironmentCombo = false
+    private var currentEnvironmentCatalog = HttpEnvironmentCatalog.empty()
+    private var currentEnvironmentSourcePath: String? = null
+    private var pendingEnvironmentName: String? = null
+    private var hasPendingEnvironment = false
     private lateinit var resultTabs: JBTabbedPane
 
     init {
@@ -123,6 +152,14 @@ class JsonToolWindowPanel(private val project: Project) : JPanel(BorderLayout())
         jwtSecretField.toolTipText = "JWT 生成 / 验证时使用的密钥"
         inputArea.toolTipText = "支持 JSON / YAML / Properties / SQL / JWT"
         outputArea.toolTipText = "操作结果会显示在这里"
+        environmentCombo.toolTipText = "读取 http-client.env.json 与 http-client.private.env.json"
+        environmentCombo.preferredSize = Dimension(JBUI.scale(140), JBUI.scale(28))
+        environmentCombo.addActionListener {
+            if (!updatingEnvironmentCombo && environmentCombo.isVisible) {
+                val environment = selectedEnvironmentName() ?: NO_ENVIRONMENT
+                showSuccess("已选择 HTTP 环境：$environment")
+            }
+        }
     }
 
     private fun setupUI() {
@@ -429,9 +466,16 @@ class JsonToolWindowPanel(private val project: Project) : JPanel(BorderLayout())
         val titleRow = JPanel(BorderLayout())
         titleRow.add(endpointSummaryLabel, BorderLayout.WEST)
         val actions = JPanel(FlowLayout(FlowLayout.RIGHT, 6, 0))
+        actions.add(environmentLabel)
+        actions.add(environmentCombo)
         actions.add(
             sendRequestButton.apply {
                 addActionListener { executeCurrentRequest() }
+            }
+        )
+        actions.add(
+            recentRequestsButton.apply {
+                addActionListener { showRecentRequests() }
             }
         )
         actions.add(
@@ -929,14 +973,31 @@ class JsonToolWindowPanel(private val project: Project) : JPanel(BorderLayout())
             return
         }
 
-        val visibleBody = if (context.activePayload == PayloadKind.REQUEST) {
-            endpoint.request.body?.copy(text = inputArea.text)
-        } else {
-            endpoint.request.body
+        val projectRoot = projectRootPath()
+        if (projectRoot == null) {
+            updateStatus("当前项目缺少根目录，无法读取 HTTP 环境", isError = true)
+            return
         }
-        val executionEndpoint = endpoint.copy(
-            request = endpoint.request.copy(body = visibleBody)
+        val environmentName = selectedEnvironmentName()
+        val visibleBodyText = if (context.activePayload == PayloadKind.REQUEST) {
+            inputArea.text
+        } else {
+            null
+        }
+        val preparation = EndpointRequestWorkflow.prepare(
+            projectRoot = projectRoot,
+            endpoint = endpoint,
+            environmentName = environmentName,
+            visibleBodyText = visibleBodyText
         )
+        if (preparation.isFailure) {
+            showError("请求发送失败", preparation.exceptionOrNull()?.message)
+            return
+        }
+        val prepared = preparation.getOrThrow()
+        currentEnvironmentCatalog = prepared.catalog
+        updateEnvironmentOptions(prepared.catalog, environmentName)
+
         requestInFlight = true
         updateRequestActions()
         updateStatus("正在发送 ${endpoint.request.method} ${endpoint.request.target}", isError = false)
@@ -945,8 +1006,8 @@ class JsonToolWindowPanel(private val project: Project) : JPanel(BorderLayout())
             private var executionResult: Result<ExecutedHttpResponse>? = null
 
             override fun run(indicator: ProgressIndicator) {
-                indicator.text = "${executionEndpoint.request.method} ${executionEndpoint.request.target}"
-                executionResult = HttpRequestExecutor.execute(executionEndpoint.request)
+                indicator.text = "${endpoint.request.method} ${endpoint.request.target}"
+                executionResult = HttpRequestExecutor.execute(prepared.request)
             }
 
             override fun onSuccess() {
@@ -968,6 +1029,14 @@ class JsonToolWindowPanel(private val project: Project) : JPanel(BorderLayout())
                 }
 
                 val executed = result.getOrThrow()
+                EndpointRequestWorkflow.historyEntry(
+                    projectRoot = projectRoot,
+                    endpoint = endpoint,
+                    environmentName = environmentName,
+                    metadata = executed.metadata
+                ).onSuccess { entry ->
+                    RequestHistoryService.getInstance(project).record(entry)
+                }
                 EndpointContextService.getInstance(project).updateResponse(
                     response = EndpointPayloadSnapshot(
                         kind = PayloadKind.RESPONSE,
@@ -997,12 +1066,135 @@ class JsonToolWindowPanel(private val project: Project) : JPanel(BorderLayout())
         val context = currentContext
         val hasEndpoint = context?.endpoint != null
         val hasResponse = context?.response != null
+        val hasEnvironmentSource = context?.endpoint?.sourceFilePath != null
+        val hasHistory = RequestHistoryService.getInstance(project).recent().isNotEmpty()
         sendRequestButton.isVisible = hasEndpoint
         sendRequestButton.isEnabled = hasEndpoint && !requestInFlight
         sendRequestButton.text = if (requestInFlight) "发送中..." else "发送请求"
         responseDetailsButton.isVisible = hasResponse
         responseDetailsButton.isEnabled = hasResponse
+        environmentLabel.isVisible = hasEnvironmentSource
+        environmentCombo.isVisible = hasEnvironmentSource
+        environmentCombo.isEnabled = hasEnvironmentSource && !requestInFlight
+        recentRequestsButton.isVisible = hasHistory
+        recentRequestsButton.isEnabled = hasHistory && !requestInFlight
     }
+
+    private fun selectedEnvironmentName(): String? {
+        val selected = environmentCombo.selectedItem as? String
+        return selected?.takeUnless { it == NO_ENVIRONMENT }
+    }
+
+    private fun refreshEnvironmentOptions(
+        endpoint: HttpEndpointSnapshot?,
+        preferredEnvironment: String?
+    ): String? {
+        val sourcePath = endpoint?.sourceFilePath
+        val projectRoot = projectRootPath()
+        if (sourcePath == null || projectRoot == null) {
+            currentEnvironmentCatalog = HttpEnvironmentCatalog.empty()
+            currentEnvironmentSourcePath = null
+            updateEnvironmentOptions(currentEnvironmentCatalog, null)
+            return null
+        }
+
+        val result = HttpEnvironmentService.load(projectRoot, Path.of(sourcePath))
+        if (result.isFailure) {
+            currentEnvironmentCatalog = HttpEnvironmentCatalog.empty()
+            currentEnvironmentSourcePath = sourcePath
+            updateEnvironmentOptions(currentEnvironmentCatalog, null)
+            return result.exceptionOrNull()?.message ?: "环境文件读取失败"
+        }
+
+        currentEnvironmentCatalog = result.getOrThrow()
+        currentEnvironmentSourcePath = sourcePath
+        updateEnvironmentOptions(currentEnvironmentCatalog, preferredEnvironment)
+        return if (
+            preferredEnvironment != null && preferredEnvironment !in currentEnvironmentCatalog.names
+        ) {
+            "环境不存在: $preferredEnvironment"
+        } else {
+            null
+        }
+    }
+
+    private fun updateEnvironmentOptions(
+        catalog: HttpEnvironmentCatalog,
+        preferredEnvironment: String?
+    ) {
+        updatingEnvironmentCombo = true
+        try {
+            environmentCombo.removeAllItems()
+            environmentCombo.addItem(NO_ENVIRONMENT)
+            catalog.names.forEach(environmentCombo::addItem)
+            environmentCombo.selectedItem = preferredEnvironment
+                ?.takeIf { it in catalog.names }
+                ?: NO_ENVIRONMENT
+        } finally {
+            updatingEnvironmentCombo = false
+        }
+    }
+
+    private fun showRecentRequests() {
+        val entries = RequestHistoryService.getInstance(project).recent()
+        if (entries.isEmpty()) {
+            updateRequestActions()
+            updateStatus("当前项目还没有请求历史", isError = true)
+            return
+        }
+
+        val entriesByLabel = entries.associateBy(::historyEntryLabel)
+        JBPopupFactory.getInstance()
+            .createPopupChooserBuilder(entriesByLabel.keys.toList())
+            .setTitle("最近请求：选择后加载并重发")
+            .setItemChosenCallback { label ->
+                entriesByLabel[label]?.let(::loadAndResend)
+            }
+            .createPopup()
+            .showUnderneathOf(recentRequestsButton)
+    }
+
+    private fun loadAndResend(entry: RecentRequestEntry) {
+        val projectRoot = projectRootPath()
+        if (projectRoot == null) {
+            updateStatus("当前项目缺少根目录，无法加载历史请求", isError = true)
+            return
+        }
+        val loaded = RecentRequestLoader.load(projectRoot, entry)
+        if (loaded.isFailure) {
+            showError("历史请求加载失败", loaded.exceptionOrNull()?.message)
+            return
+        }
+
+        pendingEnvironmentName = entry.environmentName
+        hasPendingEnvironment = true
+        EndpointContextService.getInstance(project).setContext(
+            EndpointContext(
+                endpoint = loaded.getOrThrow(),
+                response = null,
+                activePayload = PayloadKind.REQUEST
+            )
+        )
+        if (
+            entry.environmentName != null &&
+            selectedEnvironmentName() != entry.environmentName
+        ) {
+            showError("历史请求重发失败", "环境不存在: ${entry.environmentName}")
+            return
+        }
+        executeCurrentRequest()
+    }
+
+    private fun historyEntryLabel(entry: RecentRequestEntry): String {
+        val fileName = runCatching { Path.of(entry.sourceFilePath).fileName.toString() }
+            .getOrDefault("未知文件")
+        val environment = entry.environmentName ?: NO_ENVIRONMENT
+        val time = HISTORY_TIME_FORMATTER.format(Instant.ofEpochMilli(entry.executedAtEpochMillis))
+        return "$fileName @${entry.requestStartOffset} · $environment · " +
+            "HTTP ${entry.statusCode} · ${entry.durationMillis} ms · $time"
+    }
+
+    private fun projectRootPath(): Path? = project.basePath?.let(Path::of)
 
     private fun previewOutput() {
         val output = outputArea.text
@@ -1055,6 +1247,7 @@ class JsonToolWindowPanel(private val project: Project) : JPanel(BorderLayout())
     }
 
     private fun renderContext(context: EndpointContext?) {
+        val previousEnvironment = selectedEnvironmentName()
         currentContext = context
         if (context == null) {
             endpointSummaryLabel.text = "独立文本模式"
@@ -1062,6 +1255,9 @@ class JsonToolWindowPanel(private val project: Project) : JPanel(BorderLayout())
             copyEndpointButton.isEnabled = false
             copyEndpointButton.isVisible = false
             payloadTabs.isVisible = false
+            pendingEnvironmentName = null
+            hasPendingEnvironment = false
+            refreshEnvironmentOptions(null, null)
             updateRequestActions()
             return
         }
@@ -1069,6 +1265,16 @@ class JsonToolWindowPanel(private val project: Project) : JPanel(BorderLayout())
         renderingContext = true
         try {
             val endpoint = context.endpoint
+            val preferredEnvironment = if (hasPendingEnvironment) {
+                pendingEnvironmentName
+            } else {
+                previousEnvironment.takeIf {
+                    endpoint?.sourceFilePath == currentEnvironmentSourcePath
+                }
+            }
+            pendingEnvironmentName = null
+            hasPendingEnvironment = false
+            val environmentError = refreshEnvironmentOptions(endpoint, preferredEnvironment)
             endpointSummaryLabel.text = EndpointContextFormatter.summary(context)
             endpointSummaryLabel.toolTipText = EndpointContextFormatter.format(context)
             copyEndpointButton.isEnabled = true
@@ -1098,15 +1304,19 @@ class JsonToolWindowPanel(private val project: Project) : JPanel(BorderLayout())
             resultSourceText = text
             treeViewer.clear()
             resultTabs.selectedIndex = 0
-            showSuccess(
-                when {
-                    context.responseMetadata != null -> {
-                        "请求完成：HTTP ${context.responseMetadata.statusCode}，耗时 ${context.responseMetadata.durationMillis} ms"
+            if (environmentError != null) {
+                showError("HTTP 环境读取失败", environmentError)
+            } else {
+                showSuccess(
+                    when {
+                        context.responseMetadata != null -> {
+                            "请求完成：HTTP ${context.responseMetadata.statusCode}，耗时 ${context.responseMetadata.durationMillis} ms"
+                        }
+                        endpoint == null -> "已加载独立文本"
+                        else -> "已加载当前接口端点"
                     }
-                    endpoint == null -> "已加载独立文本"
-                    else -> "已加载当前接口端点"
-                }
-            )
+                )
+            }
         } finally {
             renderingContext = false
         }
@@ -1119,5 +1329,12 @@ class JsonToolWindowPanel(private val project: Project) : JPanel(BorderLayout())
         treeViewer.clear()
         resultTabs.selectedIndex = 0
         showSuccess("已清空输入、输出和树形视图")
+    }
+
+    private companion object {
+        const val NO_ENVIRONMENT = "无环境"
+        val HISTORY_TIME_FORMATTER: DateTimeFormatter = DateTimeFormatter
+            .ofPattern("MM-dd HH:mm:ss")
+            .withZone(ZoneId.systemDefault())
     }
 }
