@@ -5,7 +5,7 @@ plugins {
 }
 
 group = "com.tiezhuzhao.jsonutil"
-version = "1.0"
+version = "1.0.6"
 
 repositories {
     mavenCentral()
@@ -26,11 +26,13 @@ dependencies {
     implementation("io.jsonwebtoken:jjwt-impl:0.12.5")
     implementation("io.jsonwebtoken:jjwt-gson:0.12.5")
     testImplementation(kotlin("test"))
-    testRuntimeOnly("junit:junit:4.13.2")
+    testImplementation("junit:junit:4.13.2")
     
     intellijPlatform {
         create("IC", "2025.1")
+        bundledPlugin("com.intellij.java")
         testFramework(org.jetbrains.intellij.platform.gradle.TestFrameworkType.Platform)
+        testFramework(org.jetbrains.intellij.platform.gradle.TestFrameworkType.Plugin.Java)
 
         // Add necessary plugin dependencies for compilation here, example:
         // bundledPlugin("com.intellij.java")
